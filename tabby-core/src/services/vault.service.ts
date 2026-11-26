@@ -141,6 +141,15 @@ export class VaultService {
         _rememberedPassphrase = null
     }
 
+    /**
+     * Unlocks the vault for the rest of the session with a passphrase the caller
+     * has already verified (e.g. the cloud master passphrase), so plugins that
+     * read secrets do not prompt for it a second time.
+     */
+    rememberPassphrase (passphrase: string): void {
+        _rememberedPassphrase = passphrase
+    }
+
     async decrypt (storage: StoredVault, passphrase?: string): Promise<Vault> {
         if (!passphrase) {
             passphrase = await this.getPassphrase()

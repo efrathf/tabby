@@ -1,0 +1,78 @@
+.modal-body.cloud-modal
+    .text-center.mb-4
+        .cloud-icon
+            i.fas.fa-key
+        h3.mt-3.mb-1(*ngIf='mode === "create"') Create your master passphrase
+        h3.mt-3.mb-1(*ngIf='mode === "unlock"') Unlock your vault
+        .text-muted(*ngIf='email') {{ email }}
+
+    p.text-muted(*ngIf='mode === "create"')
+        | Your hosts, passwords and keys are encrypted on this computer with this passphrase
+        | before they are sent. The server never sees it and cannot read your data.
+    p.text-muted(*ngIf='mode === "unlock"')
+        | Enter the master passphrase you created on your first device.
+
+    form((ngSubmit)='submit()')
+        .mb-3
+            .input-group.input-group-lg
+                input.form-control(
+                    [type]='showPassphrase ? "text" : "password"',
+                    name='passphrase',
+                    autofocus,
+                    autocomplete='off',
+                    placeholder='Master passphrase',
+                    [(ngModel)]='passphrase',
+                    [disabled]='busy'
+                )
+                button.btn.btn-secondary.eye(
+                    type='button',
+                    tabindex='-1',
+                    (click)='showPassphrase = !showPassphrase',
+                    [title]='showPassphrase ? "Hide passphrase" : "Show passphrase"'
+                )
+                    i.fas.fa-fw([class.fa-eye]='!showPassphrase', [class.fa-eye-slash]='showPassphrase')
+            ng-container(*ngIf='mode === "create" && passphrase')
+                .strength.mt-2
+                    div(
+                        [style.width.%]='strength * 25',
+                        [style.background]='strength < 2 ? "#dc3545" : strength < 3 ? "#ffc107" : "#28a745"'
+                    )
+                .form-text(*ngIf='passphrase.length < minLength') Use at least {{ minLength }} characters. A few random words work well.
+
+        .mb-3(*ngIf='mode === "create"')
+            .input-group.has-validation
+                input.form-control(
+                    [type]='showConfirm ? "text" : "password"',
+                    name='confirmPassphrase',
+                    autocomplete='off',
+                    placeholder='Repeat the master passphrase',
+                    [(ngModel)]='confirmPassphrase',
+                    [disabled]='busy',
+                    [class.is-invalid]='confirmPassphrase && confirmPassphrase !== passphrase'
+                )
+                button.btn.btn-secondary.eye(
+                    type='button',
+                    tabindex='-1',
+                    (click)='showConfirm = !showConfirm',
+                    [title]='showConfirm ? "Hide passphrase" : "Show passphrase"'
+                )
+                    i.fas.fa-fw([class.fa-eye]='!showConfirm', [class.fa-eye-slash]='showConfirm')
+                .invalid-feedback Passphrases do not match
+
+        .form-check.mb-3(*ngIf='mode === "create"')
+            input.form-check-input#understood(type='checkbox', name='understood', [(ngModel)]='understood')
+            label.form-check-label(for='understood')
+                | I understand that if I forget this passphrase, my synced data
+                strong  cannot be recovered
+                | .
+
+        .alert.alert-danger.py-2(*ngIf='error') {{ error }}
+
+        button.btn.btn-primary.w-100.btn-lg(type='submit', [disabled]='!canSubmit')
+            span.spinner-border.spinner-border-sm.me-2(*ngIf='busy')
+            span(*ngIf='mode === "create"') Create and sync
+            span(*ngIf='mode === "unlock"') Unlock
+
+    .d-flex.justify-content-between.mt-3.small
+        a.text-muted(*ngIf='mode === "unlock"', href='#', (click)='resetVault(); $event.preventDefault()') Forgot passphrase?
+        a.text-muted.ms-auto(href='#', (click)='logout(); $event.preventDefault()') Log out

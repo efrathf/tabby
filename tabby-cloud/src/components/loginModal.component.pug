@@ -1,0 +1,125 @@
+.modal-body.cloud-modal
+    .text-center.mb-4
+        .cloud-icon
+            i.fas.fa-server
+        h3.mt-3.mb-1(*ngIf='step === "login"') Sign in
+        h3.mt-3.mb-1(*ngIf='step === "register"') Create an account
+        h3.mt-3.mb-1(*ngIf='step === "verify-email"') Check your email
+        h3.mt-3.mb-1(*ngIf='step === "totp"') Two-factor authentication
+        .text-muted(*ngIf='step === "login" || step === "register"')
+            | Your hosts, passwords and keys sync to all your devices,
+            br
+            | end-to-end encrypted with a passphrase only you know.
+
+    form((ngSubmit)='submit()')
+        ng-container(*ngIf='step === "login" || step === "register"')
+            .mb-3
+                label.form-label Email
+                input.form-control(
+                    type='email',
+                    name='email',
+                    autofocus,
+                    autocomplete='username',
+                    [(ngModel)]='email',
+                    [disabled]='busy'
+                )
+            .mb-3
+                label.form-label Password
+                .input-group
+                    input.form-control(
+                        [type]='showPassword ? "text" : "password"',
+                        name='password',
+                        [attr.autocomplete]='step === "register" ? "new-password" : "current-password"',
+                        maxlength='72',
+                        [(ngModel)]='password',
+                        [disabled]='busy'
+                    )
+                    button.btn.btn-secondary.eye(
+                        type='button',
+                        tabindex='-1',
+                        (click)='showPassword = !showPassword',
+                        [title]='showPassword ? "Hide password" : "Show password"'
+                    )
+                        i.fas.fa-fw([class.fa-eye]='!showPassword', [class.fa-eye-slash]='showPassword')
+                .form-text(*ngIf='step === "register"') At least 8 characters. This is your account password, not your master passphrase.
+            .mb-3(*ngIf='step === "register"')
+                label.form-label Confirm password
+                .input-group.has-validation
+                    input.form-control(
+                        [type]='showConfirm ? "text" : "password"',
+                        name='confirmPassword',
+                        autocomplete='new-password',
+                        maxlength='72',
+                        [(ngModel)]='confirmPassword',
+                        [disabled]='busy',
+                        [class.is-invalid]='confirmPassword && confirmPassword !== password'
+                    )
+                    button.btn.btn-secondary.eye(
+                        type='button',
+                        tabindex='-1',
+                        (click)='showConfirm = !showConfirm',
+                        [title]='showConfirm ? "Hide password" : "Show password"'
+                    )
+                        i.fas.fa-fw([class.fa-eye]='!showConfirm', [class.fa-eye-slash]='showConfirm')
+                    .invalid-feedback Passwords do not match
+
+        ng-container(*ngIf='step === "verify-email" || step === "totp"')
+            p.text-muted(*ngIf='step === "verify-email"')
+                | We sent a 6-digit code to
+                strong  {{ email }}
+                | . Enter it to finish creating your account.
+            p.text-muted(*ngIf='step === "totp"') Enter the 6-digit code from your authenticator app.
+            .mb-3
+                input.form-control.form-control-lg.text-center.code-input(
+                    type='text',
+                    name='code',
+                    inputmode='numeric',
+                    autocomplete='one-time-code',
+                    maxlength='6',
+                    autofocus,
+                    placeholder='000000',
+                    [(ngModel)]='code',
+                    [disabled]='busy'
+                )
+
+        .alert.alert-danger.py-2(*ngIf='error') {{ error }}
+
+        button.btn.btn-primary.w-100.btn-lg(type='submit', [disabled]='!canSubmit')
+            span.spinner-border.spinner-border-sm.me-2(*ngIf='busy')
+            span(*ngIf='step === "login"') Sign in
+            span(*ngIf='step === "register"') Create account
+            span(*ngIf='step === "verify-email" || step === "totp"') Verify
+
+    .text-center.mt-3
+        ng-container(*ngIf='step === "login"')
+            span.text-muted New here?
+            a.ms-1(href='#', (click)='setStep("register"); $event.preventDefault()') Create an account
+        ng-container(*ngIf='step === "register"')
+            span.text-muted Already have an account?
+            a.ms-1(href='#', (click)='setStep("login"); $event.preventDefault()') Sign in
+        ng-container(*ngIf='step === "verify-email" || step === "totp"')
+            a(href='#', (click)='setStep("login"); $event.preventDefault()') Back to sign in
+
+    .server-settings.mt-4
+        a.text-muted.small(href='#', (click)='showServer = !showServer; $event.preventDefault()')
+            i.fas.fa-fw.me-1([class.fa-chevron-right]='!showServer', [class.fa-chevron-down]='showServer')
+            | Server settings
+        .mt-2(*ngIf='showServer')
+            .mb-2
+                label.form-label.small Server address
+                input.form-control.form-control-sm(
+                    type='url',
+                    [(ngModel)]='server',
+                    placeholder='https://sync.example.com',
+                    [disabled]='busy'
+                )
+            .mb-2
+                label.form-label.small API key
+                input.form-control.form-control-sm(
+                    type='password',
+                    [(ngModel)]='apiKey',
+                    [disabled]='busy'
+                )
+
+    .text-center.mt-3
+        a.small.text-muted(href='#', (click)='continueOffline(); $event.preventDefault()') Continue without an account

@@ -1,0 +1,54 @@
+h3.mb-3 Account
+
+ng-container(*ngIf='!api.isLoggedIn()')
+    p.text-muted
+        | Sign in to sync your hosts, passwords and keys between devices.
+        | Everything is encrypted on this computer with your master passphrase before it is sent.
+    button.btn.btn-primary((click)='signIn()')
+        i.fas.fa-right-to-bracket.me-2
+        span Sign in or create an account
+
+ng-container(*ngIf='api.isLoggedIn()')
+    .form-line
+        .header
+            .title Signed in as
+            .description {{ config.store.cloud.email }} on {{ config.store.cloud.server }}
+        button.btn.btn-secondary((click)='logout()')
+            i.fas.fa-right-from-bracket.me-2
+            span Log out
+
+    .form-line
+        .header
+            .title Sync
+            .description
+                ng-container([ngSwitch]='status.state')
+                    span(*ngSwitchCase='"locked"') Locked: enter your master passphrase to sync
+                    span(*ngSwitchCase='"syncing"') Syncing…
+                    span(*ngSwitchCase='"synced"') Up to date, last synced {{ status.lastSync | date:'medium' }}
+                    span.text-danger(*ngSwitchCase='"error"') {{ status.message }}
+                    span(*ngSwitchDefault) Not started
+        .btn-group
+            button.btn.btn-primary(*ngIf='!sync.isUnlocked()', (click)='unlock()')
+                i.fas.fa-lock-open.me-2
+                span Unlock
+            ng-container(*ngIf='sync.isUnlocked()')
+                button.btn.btn-secondary((click)='syncNow()', [disabled]='status.state === "syncing"')
+                    i.fas.fa-rotate.me-2
+                    span Sync now
+                button.btn.btn-secondary((click)='lock()')
+                    i.fas.fa-lock.me-2
+                    span Lock
+
+    .form-line
+        .header
+            .title Sync local shell profiles
+            .description Off by default, because local shells usually point at paths that only exist on this computer.
+        toggle(
+            [(ngModel)]='config.store.cloud.syncLocalShellProfiles',
+            (ngModelChange)='saveConfig()'
+        )
+
+    .alert.alert-info.mt-4
+        strong What is synced:
+        |  SSH, Telnet and serial hosts, host groups, saved passwords, key passphrases and private keys.
+        |  Private keys added as file paths are copied into the encrypted vault the first time they sync.
