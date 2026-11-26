@@ -7,6 +7,17 @@ const isTag = (process.env.GITHUB_REF || '').startsWith('refs/tags/')
 
 process.env.ARCH = process.env.ARCH || process.arch
 
+// Without a Developer ID certificate, ad-hoc sign instead of skipping signing:
+// arm64 macOS kills binaries whose signature was invalidated by packaging
+// (Electron fuse flipping), so an unsigned build crashes on launch.
+// Hardened runtime is only needed for notarization and would block loading
+// the ad-hoc signed native modules.
+const adHocSign = !!process.env.CI && !process.env.CSC_LINK
+if (adHocSign) {
+    // ad-hoc signing uses no secrets, so it is safe for pull request builds
+    process.env.CSC_FOR_PULL_REQUEST = 'true'
+}
+
 if (process.env.GITHUB_HEAD_REF) {
     delete process.env.CSC_LINK
     delete process.env.CSC_KEY_PASSWORD
@@ -28,7 +39,8 @@ builder({
         },
         forceCodeSigning: !!process.env.CSC_LINK,
         mac: {
-            identity: !process.env.CI || process.env.CSC_LINK ? undefined : null,
+            identity: adHocSign ? '-' : undefined,
+            ...adHocSign ? { hardenedRuntime: false } : {},
             notarize: !!process.env.APPLE_TEAM_ID,
         },
         npmRebuild: process.env.ARCH !== 'arm64',
