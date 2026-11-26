@@ -75,6 +75,7 @@ export class AppRootComponent {
     unsortedTabs: BaseTabComponent[] = []
     updatesAvailable = false
     activeTransfers: FileTransfer[] = []
+    showHome = false
     private logger: Logger
 
     constructor (
@@ -171,6 +172,10 @@ export class AppRootComponent {
             ngbModal.open(SafeModeModalComponent)
         }
 
+        this.app.activeTabChange$.subscribe(() => {
+            this.showHome = false
+        })
+
         this.app.tabOpened$.subscribe(tab => {
             this.unsortedTabs.push(tab)
             this.noTabs = false
@@ -227,6 +232,19 @@ export class AppRootComponent {
                 document.body.classList.remove('resizing')
             }, 200)
         })
+    }
+
+    openHome (): void {
+        this.showHome = true
+    }
+
+    selectTab (tab: BaseTabComponent): void {
+        this.showHome = false
+        this.app.selectTab(tab)
+    }
+
+    get isHomeVisible (): boolean {
+        return this.app.tabs.length === 0 || this.showHome
     }
 
     @HostListener('dragover')

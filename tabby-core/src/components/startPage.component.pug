@@ -1,27 +1,200 @@
+.home
+    aside.sidebar
+        .brand
+            .brand-logo
+                i.fas.fa-terminal
+            span Tabby
 
-.mt-auto.mb-auto
-    .tabby-logo
-    h1.tabby-title Tabby
-        sup α
+        nav
+            a.nav-item([class.active]='view === "hosts"', (click)='setView("hosts")')
+                i.fas.fa-server
+                span(translate) Hosts
+                span.badge-count {{ hosts.length }}
+            a.nav-item([class.active]='view === "sftp"', (click)='setView("sftp")')
+                i.fas.fa-folder-open
+                span SFTP
+                span.badge-count {{ sshCount }}
+            a.nav-item((click)='openLocalTerminal()')
+                i.fas.fa-terminal
+                span(translate) Local terminal
 
-    .list-group.mb-4
-        a.list-group-item.list-group-item-action.d-flex.pt-3.pb-3(
-            *ngFor='let command of commands; trackBy: buttonsTrackBy',
-            (click)='command.run()',
-        )
-            .d-flex.align-self-center([innerHTML]='sanitizeIcon(command.icon)')
-            span {{command.label}}
+        .nav-section(translate) Manage
+        nav
+            a.nav-item((click)='newHost()')
+                i.fas.fa-plus
+                span(translate) New host
+            a.nav-item((click)='openSettings()')
+                i.fas.fa-gear
+                span(translate) Settings
 
-footer.d-flex.align-items-center
-    .btn-group.me-auto
-        button.btn.btn-link((click)='homeBase.openGitHub()')
-            i.fab.fa-github
-            span GitHub
-        button.btn.btn-link((click)='homeBase.reportBug()')
-            i.fas.fa-bug
-            span(translate) Report a problem
+        .flex-grow-1
 
-    .form-control-static.selectable.no-drag(
-        translate='Version: {version}',
-        [translateParams]='{ version: this.homeBase.appVersion }'
-    )
+        .sync-card(*ngIf='sync', (click)='sync.email ? openSettings("account") : signInToSync()')
+            ng-container(*ngIf='sync.email')
+                .avatar {{ (sync.email[0] || '?').toUpperCase() }}
+                .sync-info
+                    .sync-email {{ sync.email }}
+                    .sync-state([class.error]='sync.state === "error"')
+                        span.dot([class.ok]='sync.state === "synced"', [class.busy]='sync.state === "syncing"', [class.bad]='sync.state === "error" || sync.state === "locked"')
+                        ng-container([ngSwitch]='sync.state')
+                            span(*ngSwitchCase='"synced"', translate) Synced
+                            span(*ngSwitchCase='"syncing"', translate) Syncing…
+                            span(*ngSwitchCase='"locked"', translate) Locked
+                            span(*ngSwitchCase='"error"', [title]='sync.message || ""', translate) Sync error
+                            span(*ngSwitchDefault, translate) Not syncing
+            ng-container(*ngIf='!sync.email')
+                .avatar.muted
+                    i.fas.fa-cloud
+                .sync-info
+                    .sync-email(translate) Sign in to sync
+                    .sync-state(translate) Hosts, passwords and keys
+
+        .version.selectable {{ 'Version: {version}'|translate:{ version: homeBase.appVersion } }}
+
+    main.content-area
+        header.hosts-header
+            .d-flex.align-items-center.mb-3
+                div.me-auto
+                    h2.m-0(*ngIf='view === "hosts"', translate) Hosts
+                    h2.m-0(*ngIf='view === "sftp"') SFTP
+                    .subtitle
+                        ng-container(*ngIf='view === "hosts"')
+                            | {{ hosts.length }} {{ (hosts.length === 1 ? 'host' : 'hosts')|translate }}
+                            ng-container(*ngIf='connectedCount')  ·
+                                span.text-success  {{ connectedCount }} {{ 'connected'|translate }}
+                        ng-container(*ngIf='view === "sftp"', translate) Browse and transfer files on your SSH hosts
+                button.btn.btn-secondary.me-2((click)='openLocalTerminal()')
+                    i.fas.fa-terminal.me-2
+                    span(translate) Terminal
+                button.btn.btn-primary((click)='newHost()')
+                    i.fas.fa-plus.me-2
+                    span(translate) New host
+
+            .search-box
+                i.fas.fa-magnifying-glass
+                input.form-control(
+                    type='text',
+                    autofocus,
+                    [(ngModel)]='query',
+                    (ngModelChange)='applyFilter()',
+                    (keydown.enter)='onSearchEnter()',
+                    (keydown.escape)='query = ""; applyFilter()',
+                    [placeholder]='(view === "sftp" ? "Search SSH hosts" : "Search hosts or type user@host to connect")|translate'
+                )
+                button.btn.btn-link.clear(*ngIf='query', (click)='query = ""; applyFilter()')
+                    i.fas.fa-xmark
+
+            .d-flex.align-items-center.mt-3
+                .chips.me-auto
+                    button.chip(
+                        [class.active]='activeGroup === ALL',
+                        (click)='selectGroup(ALL)'
+                    )
+                        span(translate) All
+                        span.count {{ view === 'sftp' ? sshCount : hosts.length }}
+                    button.chip(
+                        *ngIf='recent.length',
+                        [class.active]='activeGroup === RECENT',
+                        (click)='selectGroup(RECENT)'
+                    )
+                        i.fas.fa-clock-rotate-left.me-1
+                        span(translate) Recent
+                        span.count {{ recent.length }}
+                    button.chip(
+                        *ngFor='let g of groups',
+                        [class.active]='activeGroup === g.id',
+                        (click)='selectGroup(g.id)'
+                    )
+                        i.far.fa-folder.me-1
+                        span {{ g.name }}
+                        span.count {{ g.count }}
+
+                button.btn.btn-sm.btn-link.text-muted.me-2(
+                    *ngIf='builtinCount',
+                    (click)='toggleBuiltin()'
+                )
+                    i.fas.me-1([class.fa-eye-slash]='showBuiltin', [class.fa-eye]='!showBuiltin')
+                    span(*ngIf='!showBuiltin') {{ 'Show built-in'|translate }} ({{ builtinCount }})
+                    span(*ngIf='showBuiltin') {{ 'Hide built-in'|translate }}
+
+                .btn-group.btn-group-sm.layout-toggle
+                    button.btn.btn-secondary([class.active]='layout === "grid"', (click)='setLayout("grid")', title='Grid')
+                        i.fas.fa-grip
+                    button.btn.btn-secondary([class.active]='layout === "list"', (click)='setLayout("list")', title='List')
+                        i.fas.fa-list
+
+        .hosts-body
+            .hosts([class.list]='layout === "list"', *ngIf='filtered.length')
+                .host(
+                    *ngFor='let host of filtered; trackBy: hostTrackBy',
+                    [class.connected]='isConnected(host)',
+                    (dblclick)='view === "sftp" ? openSFTP(host) : connect(host)',
+                    (contextmenu)='contextMenu(host, $event)',
+                    tabindex='0',
+                    (keydown.enter)='view === "sftp" ? openSFTP(host) : connect(host)'
+                )
+                    .host-avatar([style.background]='host.avatarColor')
+                        i([class]='host.iconClass')
+                        span.online(*ngIf='isConnected(host)', [title]='"Connected"|translate')
+                    .host-info
+                        .host-name
+                            span.name-text {{ host.name }}
+                            span.badge.connected-badge(*ngIf='isConnected(host)', translate) Connected
+                        .host-address(*ngIf='host.address') {{ host.address }}
+                        .host-meta
+                            span.badge.type {{ host.typeLabel }}
+                            span.meta-item(*ngIf='host.groupId !== ""')
+                                i.far.fa-folder.me-1
+                                | {{ host.groupName }}
+                            span.meta-item
+                                i.far.fa-clock.me-1
+                                | {{ lastUsedLabel(host) }}
+                    .corner-actions
+                        button.btn.btn-sm.btn-link.icon-btn(
+                            *ngIf='canEdit(host)',
+                            (click)='edit(host); $event.stopPropagation()',
+                            [title]='"Edit"|translate'
+                        )
+                            i.fas.fa-pen
+                        button.btn.btn-sm.btn-link.icon-btn(
+                            (click)='contextMenu(host, $event); $event.stopPropagation()',
+                            [title]='"More"|translate'
+                        )
+                            i.fas.fa-ellipsis
+                    .host-actions
+                        ng-container(*ngIf='view === "hosts"')
+                            button.btn.btn-sm.btn-secondary.action(
+                                *ngIf='host.isSSH',
+                                (click)='openSFTP(host); $event.stopPropagation()',
+                                [title]='"Open SFTP file browser"|translate'
+                            )
+                                i.fas.fa-folder-open.me-1
+                                span SFTP
+                            button.btn.btn-sm.btn-primary.action(
+                                (click)='connect(host); $event.stopPropagation()'
+                            )
+                                i.fas.fa-plug.me-1
+                                span(translate) Connect
+                        button.btn.btn-sm.btn-primary.action(
+                            *ngIf='view === "sftp"',
+                            (click)='openSFTP(host); $event.stopPropagation()'
+                        )
+                            i.fas.fa-folder-open.me-1
+                            span(translate) Open SFTP
+
+            .empty(*ngIf='!filtered.length')
+                .empty-icon
+                    i.fas([class.fa-server]='view === "hosts"', [class.fa-folder-open]='view === "sftp"')
+                ng-container(*ngIf='query')
+                    h5(translate) No hosts match your search
+                    p.text-muted(*ngIf='view === "hosts"')
+                        span(translate) Press Enter to quick-connect to
+                        |  
+                        code {{ query }}
+                ng-container(*ngIf='!query')
+                    h5(*ngIf='view === "hosts"', translate) No hosts yet
+                    h5(*ngIf='view === "sftp"', translate) No SSH hosts yet
+                    p.text-muted(translate) Add a server to connect to it with one click.
+                    button.btn.btn-primary((click)='newHost()')
+                        i.fas.fa-plus.me-2
+                        span(translate) Add your first host

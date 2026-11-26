@@ -30,6 +30,14 @@ title-bar(
             && config.store.appearance.frame == "thin" \
             && (config.store.appearance.tabsLocation == "top" || config.store.appearance.tabsLocation == "left") \
             && !config.store.showProfileTree')
+            button.btn.btn-tab-bar.btn-home.background(
+                [class.active]='isHomeVisible',
+                (click)='openHome()',
+                [ngbTooltip]='"Hosts"|translate'
+            )
+                i.fas.fa-server
+                span.ms-2(*ngIf='!hasVerticalTabs()', translate) Hosts
+
             .tabs(
                 cdkDropList,
                 [cdkDropListOrientation]='(config.store.appearance.tabsLocation == "top" || config.store.appearance.tabsLocation == "bottom") ? "horizontal" : "vertical"',
@@ -40,10 +48,10 @@ title-bar(
                     *ngFor='let tab of app.tabs; let idx = index',
                     [index]='idx',
                     [tab]='tab',
-                    [active]='tab == app.activeTab',
+                    [active]='tab == app.activeTab && !showHome',
                     [@animateTab]='{value: "in", params: {size: targetTabSize}}',
                     [@.disabled]='hasVerticalTabs() || !config.store.accessibility.animations',
-                    (click)='app.selectTab(tab)',
+                    (click)='selectTab(tab)',
                     [class.fully-draggable]='hostApp.platform !== Platform.macOS',
                     [ngbTooltip]='tab.customTitle || tab.title'
                 )
@@ -107,13 +115,13 @@ title-bar(
                 *ngIf='config.store.appearance.frame == "thin" && (hostApp.platform == Platform.Windows) && (config.store.appearance.tabsLocation == "top")',
             )
         .content
-            start-page.content-tab.content-tab-active(*ngIf='ready && app.tabs.length == 0')
+            start-page.content-tab.content-tab-active(*ngIf='ready && isHomeVisible')
 
             tab-body.content-tab(
                 #tabBodies,
                 *ngFor='let tab of unsortedTabs',
-                [class.content-tab-active]='tab == app.activeTab',
-                [active]='tab == app.activeTab',
+                [class.content-tab-active]='tab == app.activeTab && !showHome',
+                [active]='tab == app.activeTab && !showHome',
                 [tab]='tab',
             )
 

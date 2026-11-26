@@ -203,6 +203,7 @@ export class ProfilesService {
 
     async launchProfile (profile: PartialProfile<Profile>): Promise<void> {
         await this.openNewTabForProfile(profile)
+        this.markProfileUsed(profile)
 
         let recentProfiles: PartialProfile<Profile>[] = JSON.parse(window.localStorage['recentProfiles'] ?? '[]')
         if (this.config.store.terminal.showRecentProfiles > 0) {
@@ -213,6 +214,25 @@ export class ProfilesService {
             recentProfiles = []
         }
         window.localStorage['recentProfiles'] = JSON.stringify(recentProfiles)
+    }
+
+    /** Remembers when a profile was last connected, for "last connected" hints. */
+    markProfileUsed (profile: PartialProfile<Profile>): void {
+        if (!profile.id) {
+            return
+        }
+        const lastUsed = this.getProfilesLastUsed()
+        lastUsed[profile.id] = Date.now()
+        window.localStorage['profileLastUsed'] = JSON.stringify(lastUsed)
+    }
+
+    /** Profile id -> time (ms) it was last connected. */
+    getProfilesLastUsed (): Record<string, number> {
+        try {
+            return JSON.parse(window.localStorage['profileLastUsed'] ?? '{}')
+        } catch {
+            return {}
+        }
     }
 
     static getProfileHotkeyName (profile: PartialProfile<Profile>): string {
@@ -373,22 +393,6 @@ export class ProfilesService {
                         })
                     }
                 }
-
-                try {
-                    const { SettingsTabComponent } = window['nodeRequire']('tabby-settings')
-                    options.push({
-                        name: this.translate.instant('Manage profiles'),
-                        icon: 'fas fa-window-restore',
-                        weight: 10,
-                        callback: () => {
-                            this.app.openNewTabRaw({
-                                type: SettingsTabComponent,
-                                inputs: { activeTab: 'profiles' },
-                            })
-                            resolve(null)
-                        },
-                    })
-                } catch { }
 
                 this.getProviders().forEach(provider => {
                     if (provider instanceof QuickConnectProfileProvider) {

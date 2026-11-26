@@ -232,3 +232,24 @@ hotkey-hint {
     text-align: center;
     font-weight: bold;
 }
+
+.tab-bar .btn-home {
+    color: #aaa;
+    text-transform: none;
+    border-bottom: 2px solid transparent !important;
+
+    &:hover {
+        color: #fff;
+        background: rgba(127, 127, 127, .15);
+    }
+
+    &.active {
+        color: #fff;
+        background: rgba(127, 127, 127, .2);
+        border-bottom-color: var(--bs-primary, #3b82f6) !important;
+    }
+
+    i {
+        font-size: 13px;
+    }
+}
