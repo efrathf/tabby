@@ -1,0 +1,60 @@
+:host {
+    display: flex;
+    flex-direction: column;
+    flex: auto;
+    min-height: 0;
+    position: relative;
+}
+
+sftp-panel {
+    flex: auto;
+    min-height: 0;
+}
+
+.sftp-status {
+    flex: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+}
+
+.card-status {
+    width: 420px;
+    max-width: 100%;
+    text-align: center;
+}
+
+.status-icon {
+    width: 64px;
+    height: 64px;
+    margin: 0 auto;
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 28px;
+    color: #fff;
+    background: var(--bs-primary, #3b82f6);
+
+    &.error {
+        background: var(--bs-danger, #dc3545);
+    }
+}
+
+.log {
+    font-family: var(--bs-font-monospace, monospace);
+    font-size: 11px;
+    text-align: left;
+    opacity: .6;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+keyboard-interactive-auth-panel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 5;
+}

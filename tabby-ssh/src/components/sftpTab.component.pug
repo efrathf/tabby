@@ -1,0 +1,33 @@
+.sftp-status(*ngIf='state !== "ready"')
+    .card-status
+        .status-icon([class.error]='state === "error"')
+            i.fas.fa-folder-open(*ngIf='state === "connecting"')
+            i.fas.fa-triangle-exclamation(*ngIf='state === "error"')
+        h4.mt-3.mb-1 {{ profile.name }}
+        .text-muted.mb-3 {{ profile.options.user ? profile.options.user + '@' : '' }}{{ profile.options.host }}
+        ng-container(*ngIf='state === "connecting"')
+            .d-flex.align-items-center.justify-content-center.text-muted
+                span.spinner-border.spinner-border-sm.me-2
+                span Connecting…
+        ng-container(*ngIf='state === "error"')
+            .alert.alert-danger.text-start {{ error }}
+            button.btn.btn-primary((click)='connect()')
+                i.fas.fa-redo.me-2
+                span Try again
+        .log.mt-3(*ngIf='messages.length')
+            div(*ngFor='let m of messages') {{ m }}
+
+keyboard-interactive-auth-panel.bg-dark(
+    *ngIf='activeKIPrompt',
+    [prompt]='activeKIPrompt',
+    [profile]='profile',
+    (done)='activeKIPrompt = null'
+)
+
+sftp-panel(
+    *ngIf='state === "ready" && sshSession',
+    [session]='sshSession!',
+    [(path)]='path',
+    [cwdDetectionAvailable]='false',
+    (closed)='destroy()'
+)
