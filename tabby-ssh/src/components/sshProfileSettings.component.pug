@@ -173,11 +173,19 @@ ul.nav-tabs(ngbNav, #nav='ngbNav')
                 .header
                     .title(translate) Password
                     .description(*ngIf='!hasSavedPassword', translate) Save a password in the keychain
-                    .description(*ngIf='hasSavedPassword', translate) There is a saved password for this connection
+                    .description(*ngIf='hasSavedPassword && revealedPassword === null', translate) There is a saved password for this connection
+                    .description(*ngIf='hasSavedPassword && revealedPassword !== null')
+                        code.user-select-text {{revealedPassword || ('(empty)'|translate)}}
+                button.btn.btn-secondary.ms-4(
+                    *ngIf='hasSavedPassword',
+                    (click)='toggleRevealPassword()',
+                    [title]='(revealedPassword !== null ? "Hide password" : "Show password")|translate'
+                )
+                    i.fas.fa-fw([class.fa-eye]='revealedPassword === null', [class.fa-eye-slash]='revealedPassword !== null')
                 button.btn.btn-success.ms-4(*ngIf='!hasSavedPassword', (click)='setPassword()')
                     i.fas.fa-key
                     span(translate) Set password
-                button.btn.btn-danger.ms-4(*ngIf='hasSavedPassword', (click)='clearSavedPassword()')
+                button.btn.btn-danger.ms-2(*ngIf='hasSavedPassword', (click)='clearSavedPassword()')
                     i.fas.fa-trash-alt
                     span(translate) Forget
 

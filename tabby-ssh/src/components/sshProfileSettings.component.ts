@@ -19,6 +19,7 @@ export class SSHProfileSettingsComponent implements ProfileSettingsComponent<SSH
     Platform = Platform
     profile: ProxifiedConfig<FullyDefined<SSHProfile>>
     hasSavedPassword: boolean
+    revealedPassword: string|null = null
 
     connectionMode: 'direct'|'proxyCommand'|'jumpHost'|'socksProxy'|'httpProxy' = 'direct'
 
@@ -108,7 +109,20 @@ export class SSHProfileSettingsComponent implements ProfileSettingsComponent<SSH
         })).response === 0
     }
 
+    async toggleRevealPassword () {
+        if (this.revealedPassword !== null) {
+            this.revealedPassword = null
+            return
+        }
+        try {
+            this.revealedPassword = await this.passwordStorage.loadPassword(this.profile) ?? null
+        } catch (e) {
+            console.error('Could not load saved password', e)
+        }
+    }
+
     clearSavedPassword () {
+        this.revealedPassword = null
         this.hasSavedPassword = false
         this.passwordStorage.deletePassword(this.profile)
     }
