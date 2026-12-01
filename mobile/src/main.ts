@@ -4,7 +4,7 @@ import { checkKdfParams, decryptVault, deriveKey, encryptVault, fromBase64, toBa
 import { SecureStore, secureErrorCode } from './secure.ts'
 import { addHost, applyHostEdit, deleteHost, groupsFromPayload, Host, HostEdit, PasswordSuggestion, hostsFromPayload, keyProblem, Payload, PAYLOAD_FORMAT, validateEdit } from './hosts.ts'
 import { dialog, toast } from './dialog.ts'
-import { icon, setEye } from './icons.ts'
+import { icon, IconName, setEye } from './icons.ts'
 import { App } from '@capacitor/app'
 import { closeAllSessions, hasSessions, hideTerminal, initTerminal, isTerminalVisible, openSession, showTerminal } from './terminal.ts'
 
@@ -184,6 +184,19 @@ function forget (): void {
 /** The derived vault key (never the passphrase), readable only after a biometric check. */
 const BIO_ENTRY = 'vaultKey'
 
+/** How this phone's biometric is named in the UI: Face ID on iPhones that have it, else fingerprint. */
+let bioKind = { name: 'fingerprint', Name: 'Fingerprint', icon: 'fingerprint' as IconName, changed: 'Fingerprints changed' }
+
+async function loadBiometricKind (): Promise<void> {
+    try {
+        if ((await SecureStore.isBiometricAvailable()).type === 'face') {
+            bioKind = { name: 'Face ID', Name: 'Face ID', icon: 'faceId', changed: 'Face ID changed' }
+        }
+    } catch {
+        // keep the fingerprint wording
+    }
+}
+
 async function biometricEnabled (): Promise<boolean> {
     try {
         return (await SecureStore.has({ key: BIO_ENTRY, biometric: true })).exists
@@ -213,7 +226,7 @@ async function enableBiometric (): Promise<void> {
     await SecureStore.set({
         key: BIO_ENTRY,
         biometric: true,
-        title: 'Turn on fingerprint unlock',
+        title: `Turn on ${bioKind.name} unlock`,
         value: JSON.stringify({ email: api.settings.email, salt: k.salt, params: k.params, key: toBase64(k.key) }),
     })
 }
@@ -223,7 +236,7 @@ class PassphraseNeeded extends Error {}
 async function unlockWithBiometric (): Promise<void> {
     const { value } = await SecureStore.get({ key: BIO_ENTRY, biometric: true, title: 'Unlock Tabby' })
     if (!value) {
-        throw new PassphraseNeeded('Fingerprint unlock is not set up. Enter your passphrase.')
+        throw new PassphraseNeeded(`${bioKind.Name} unlock is not set up. Enter your passphrase.`)
     }
     const saved = JSON.parse(value)
     if (saved.email !== api.settings.email) {
@@ -234,7 +247,7 @@ async function unlockWithBiometric (): Promise<void> {
     if (!vault) {
         throw new Error('Nothing synced yet.')
     }
-    const changed = 'The master passphrase was changed on another device. Enter the new one, then you can turn fingerprint unlock on again.'
+    const changed = `The master passphrase was changed on another device. Enter the new one, then you can turn ${bioKind.name} unlock on again.`
     if (vault.salt !== saved.salt) {
         await disableBiometric()
         throw new PassphraseNeeded(changed)
@@ -255,15 +268,15 @@ async function unlockWithBiometric (): Promise<void> {
     vaultKey = { key, salt: vault.salt, params: checkKdfParams(vault.kdf_params) }
 }
 
-/** After a passphrase unlock: offer fingerprint unlock once. */
+/** After a passphrase unlock: offer biometric unlock once. */
 async function offerBiometric (): Promise<void> {
     if (localStorage.getItem('tm.bioAsked') === '1' || !await biometricAvailable() || await biometricEnabled()) {
         return
     }
     localStorage.setItem('tm.bioAsked', '1')
     const ok = await dialog({
-        title: 'Unlock with fingerprint?',
-        message: 'Next time, open Tabby with your fingerprint or face instead of typing the master passphrase. The vault key stays in this phone\'s secure hardware and is only released after your fingerprint. You can turn it off in Account.',
+        title: `Unlock with ${bioKind.name}?`,
+        message: `Next time, open Tabby with ${bioKind.name} instead of typing the master passphrase. The vault key stays in this phone's secure hardware and is only released after ${bioKind.name}. You can turn it off in Account.`,
         ok: 'Turn on',
         cancel: 'Not now',
     })
@@ -272,10 +285,10 @@ async function offerBiometric (): Promise<void> {
     }
     try {
         await enableBiometric()
-        toast('Fingerprint unlock on')
+        toast(`${bioKind.Name} unlock on`)
     } catch (e) {
         if (secureErrorCode(e) !== 'BIOMETRIC_CANCELLED') {
-            toast('Could not turn on fingerprint unlock')
+            toast(`Could not turn on ${bioKind.name} unlock`)
         }
     }
 }
@@ -288,7 +301,7 @@ function unlockScreen (autoBiometric = true): void {
     const pass = secretInput('Master passphrase', 'current-password')
     const progress = el('div', { class: 'progress', hidden: true }, el('div', { class: 'bar' }))
     const submit = el('button', { type: 'submit', class: 'primary' }, 'Unlock')
-    const bio = el('button', { type: 'button', class: 'secondary bio', hidden: true }, icon('fingerprint', 20), 'Unlock with fingerprint')
+    const bio = el('button', { type: 'button', class: 'secondary bio', hidden: true }, icon(bioKind.icon, 20), `Unlock with ${bioKind.name}`)
     const form = el('form', { class: 'card' },
         bio,
         el('label', {}, 'Master passphrase'), pass.wrap, progress, err, submit,
@@ -306,12 +319,12 @@ function unlockScreen (autoBiometric = true): void {
                 pass.input.focus()
             } else if (code === 'BIOMETRIC_INVALIDATED') {
                 bio.hidden = true
-                setError(err, 'Fingerprints changed on this phone, so fingerprint unlock was turned off. Enter your passphrase; you can turn it on again.')
+                setError(err, `${bioKind.changed} on this phone, so ${bioKind.name} unlock was turned off. Enter your passphrase; you can turn it on again.`)
             } else if (e instanceof PassphraseNeeded) {
                 bio.hidden = !await biometricEnabled()
                 setError(err, e.message)
             } else {
-                setError(err, code.startsWith('BIOMETRIC_') ? 'Fingerprint did not work. Enter your passphrase.' : e.message)
+                setError(err, code.startsWith('BIOMETRIC_') ? `${bioKind.Name} did not work. Enter your passphrase.` : e.message)
             }
         } finally {
             bio.disabled = false
@@ -384,7 +397,7 @@ function accountSheet (): void {
     const close = (): void => overlay.remove()
     const toggle = el('input', { type: 'checkbox', class: 'switch' })
     const bioRow = el('div', { class: 'row', hidden: true },
-        el('span', {}, icon('fingerprint', 16), ' Fingerprint unlock'), toggle)
+        el('span', {}, icon(bioKind.icon, 16), ` ${bioKind.Name} unlock`), toggle)
     void Promise.all([biometricAvailable(), biometricEnabled()]).then(([available, on]) => {
         toggle.checked = on
         bioRow.hidden = !available && !on
@@ -393,7 +406,7 @@ function accountSheet (): void {
         toggle.disabled = true
         const want = toggle.checked
         ;(want ? enableBiometric() : disableBiometric())
-            .then(() => toast(want ? 'Fingerprint unlock on' : 'Fingerprint unlock off'))
+            .then(() => toast(`${bioKind.Name} unlock ${want ? 'on' : 'off'}`))
             .catch(() => { toggle.checked = !want })
             .finally(() => { toggle.disabled = false })
     })
@@ -910,4 +923,6 @@ api.onLoggedOut(() => {
     loginScreen()
 })
 
-void api.isLoggedIn().then(loggedIn => loggedIn ? unlockScreen() : loginScreen())
+void loadBiometricKind()
+    .then(() => api.isLoggedIn())
+    .then(loggedIn => loggedIn ? unlockScreen() : loginScreen())
