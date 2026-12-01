@@ -1,0 +1,913 @@
+import './style.css'
+import * as api from './api.ts'
+import { checkKdfParams, decryptVault, deriveKey, encryptVault, fromBase64, toBase64, VaultKey, WrongPassphraseError } from './crypto.ts'
+import { SecureStore, secureErrorCode } from './secure.ts'
+import { addHost, applyHostEdit, deleteHost, groupsFromPayload, Host, HostEdit, PasswordSuggestion, hostsFromPayload, keyProblem, Payload, PAYLOAD_FORMAT, validateEdit } from './hosts.ts'
+import { dialog, toast } from './dialog.ts'
+import { icon, setEye } from './icons.ts'
+import { App } from '@capacitor/app'
+import { closeAllSessions, hasSessions, hideTerminal, initTerminal, isTerminalVisible, openSession, showTerminal } from './terminal.ts'
+
+// ---------- tiny DOM helper (textContent only: vault data is never parsed as HTML) ----------
+
+type Child = Node|string|null|undefined|false
+function el<K extends keyof HTMLElementTagNameMap> (
+    tag: K,
+    attrs: Record<string, any> = {},
+    ...children: Child[]
+): HTMLElementTagNameMap[K] {
+    const node = document.createElement(tag)
+    for (const [k, v] of Object.entries(attrs)) {
+        if (k.startsWith('on') && typeof v === 'function') {
+            node.addEventListener(k.substring(2), v)
+        } else if (k === 'class') {
+            node.className = v
+        } else if (v === true) {
+            node.setAttribute(k, '')
+        } else if (v !== false && v != null) {
+            node.setAttribute(k, String(v))
+        }
+    }
+    for (const c of children) {
+        if (c) {
+            node.append(c)
+        }
+    }
+    return node
+}
+
+const app = document.getElementById('app')!
+function show (...nodes: Node[]): void {
+    app.replaceChildren(...nodes)
+}
+
+function errorBox (): HTMLDivElement {
+    return el('div', { class: 'error', hidden: true })
+}
+function setError (box: HTMLElement, message: string|null): void {
+    box.textContent = message ?? ''
+    box.hidden = !message
+}
+
+/** Password input with an eye toggle. */
+function secretInput (placeholder: string, autocomplete: string): { wrap: HTMLDivElement, input: HTMLInputElement } {
+    const input = el('input', { type: 'password', placeholder, autocomplete, autocapitalize: 'off', spellcheck: 'false' })
+    const eye = el('button', { type: 'button', class: 'eye' })
+    setEye(eye, false)
+    eye.addEventListener('click', () => {
+        const show = input.type === 'password'
+        input.type = show ? 'text' : 'password'
+        setEye(eye, show)
+    })
+    return { wrap: el('div', { class: 'secret' }, input, eye), input }
+}
+
+async function busy (button: HTMLButtonElement, label: string, fn: () => Promise<void>): Promise<void> {
+    const original = button.textContent
+    button.disabled = true
+    button.textContent = label
+    try {
+        await fn()
+    } finally {
+        button.disabled = false
+        button.textContent = original
+    }
+}
+
+function brand (subtitle: string): HTMLElement {
+    return el('div', { class: 'brand' },
+        el('div', { class: 'logo' }, icon('terminal', 30)),
+        el('h1', {}, 'Tabby'),
+        el('p', { class: 'muted' }, subtitle),
+    )
+}
+
+// ---------- login ----------
+
+function loginScreen (): void {
+    const err = errorBox()
+    const server = el('input', { type: 'url', value: api.settings.server, autocapitalize: 'off', spellcheck: 'false' })
+    const apiKey = secretInput('API key', 'off')
+    apiKey.input.value = api.settings.apiKey
+    const email = el('input', { type: 'email', placeholder: 'Email', autocomplete: 'username', autocapitalize: 'off', value: api.settings.email ?? '' })
+    const password = secretInput('Password', 'current-password')
+    const submit = el('button', { type: 'submit', class: 'primary' }, 'Log in')
+    const insecure = el('div', { class: 'warn', hidden: true }, 'Plain http:// — fine for testing on your Wi-Fi, use https:// in production.')
+    const updateInsecure = (): void => { insecure.hidden = !api.checkServer(server.value).insecure }
+    server.addEventListener('input', updateInsecure)
+    updateInsecure()
+
+    const form = el('form', { class: 'card' },
+        el('label', {}, 'Email'), email,
+        el('label', {}, 'Password'), password.wrap,
+        err,
+        submit,
+        el('details', { class: 'server' },
+            el('summary', {}, 'Server settings'),
+            el('label', {}, 'Server address'), server,
+            insecure,
+            el('label', {}, 'API key'), apiKey.wrap,
+        ),
+    )
+    form.addEventListener('submit', e => {
+        e.preventDefault()
+        setError(err, null)
+        const check = api.checkServer(server.value)
+        if (!check.url) {
+            setError(err, check.error!)
+            return
+        }
+        if (!email.value || !password.input.value) {
+            setError(err, 'Enter your email and password')
+            return
+        }
+        api.settings.server = server.value
+        api.settings.apiKey = apiKey.input.value
+        void busy(submit, 'Logging in…', async () => {
+            try {
+                const result = await api.login(email.value.trim(), password.input.value)
+                if (result.session_id) {
+                    totpScreen(result.session_id, email.value.trim())
+                } else {
+                    unlockScreen()
+                }
+            } catch (e: any) {
+                setError(err, e.message)
+            }
+        })
+    })
+    show(el('main', { class: 'center' }, brand('Sign in to get your hosts'), form,
+        el('p', { class: 'muted small' }, 'No account yet? Create one in the Tabby desktop app.')))
+}
+
+function totpScreen (sessionId: string, email: string): void {
+    const err = errorBox()
+    const code = el('input', { inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, placeholder: '123456', class: 'code' })
+    const submit = el('button', { type: 'submit', class: 'primary' }, 'Verify')
+    const form = el('form', { class: 'card' },
+        el('label', {}, 'Code from your authenticator app'), code, err, submit,
+        el('button', { type: 'button', class: 'link', onclick: loginScreen }, 'Back'),
+    )
+    form.addEventListener('submit', e => {
+        e.preventDefault()
+        setError(err, null)
+        void busy(submit, 'Verifying…', async () => {
+            try {
+                await api.verifyTotp(sessionId, code.value.trim(), email)
+                unlockScreen()
+            } catch (e: any) {
+                setError(err, e.message)
+            }
+        })
+    })
+    show(el('main', { class: 'center' }, brand('Two-factor authentication'), form))
+    code.focus()
+}
+
+// ---------- unlock ----------
+
+/** Decrypted state lives only in memory and is dropped on lock. */
+let hosts: Host[] = []
+let vaultKey: VaultKey|null = null
+let groups: { id: string, name: string }[] = []
+
+function forget (): void {
+    closeAllSessions()
+    hosts = []
+    vaultKey?.key.fill(0)
+    vaultKey = null
+    document.querySelectorAll('.overlay').forEach(o => o.remove())
+}
+
+// ---------- fingerprint / Face ID ----------
+
+/** The derived vault key (never the passphrase), readable only after a biometric check. */
+const BIO_ENTRY = 'vaultKey'
+
+async function biometricEnabled (): Promise<boolean> {
+    try {
+        return (await SecureStore.has({ key: BIO_ENTRY, biometric: true })).exists
+    } catch {
+        return false
+    }
+}
+
+async function biometricAvailable (): Promise<boolean> {
+    try {
+        return (await SecureStore.isBiometricAvailable()).available
+    } catch {
+        return false
+    }
+}
+
+async function disableBiometric (): Promise<void> {
+    await SecureStore.remove({ key: BIO_ENTRY }).catch(() => null)
+}
+
+/** Throws with a BIOMETRIC_* code on cancel / failure. */
+async function enableBiometric (): Promise<void> {
+    const k = vaultKey
+    if (!k) {
+        throw new Error('The app is locked')
+    }
+    await SecureStore.set({
+        key: BIO_ENTRY,
+        biometric: true,
+        title: 'Turn on fingerprint unlock',
+        value: JSON.stringify({ email: api.settings.email, salt: k.salt, params: k.params, key: toBase64(k.key) }),
+    })
+}
+
+class PassphraseNeeded extends Error {}
+
+async function unlockWithBiometric (): Promise<void> {
+    const { value } = await SecureStore.get({ key: BIO_ENTRY, biometric: true, title: 'Unlock Tabby' })
+    if (!value) {
+        throw new PassphraseNeeded('Fingerprint unlock is not set up. Enter your passphrase.')
+    }
+    const saved = JSON.parse(value)
+    if (saved.email !== api.settings.email) {
+        await disableBiometric()
+        throw new PassphraseNeeded('Enter your passphrase.')
+    }
+    const vault = await api.getVault()
+    if (!vault) {
+        throw new Error('Nothing synced yet.')
+    }
+    const changed = 'The master passphrase was changed on another device. Enter the new one, then you can turn fingerprint unlock on again.'
+    if (vault.salt !== saved.salt) {
+        await disableBiometric()
+        throw new PassphraseNeeded(changed)
+    }
+    const key = fromBase64(saved.key)
+    let payload: Payload
+    try {
+        payload = await decryptVault<Payload>(vault, key)
+    } catch (e) {
+        key.fill(0)
+        if (e instanceof WrongPassphraseError) {
+            await disableBiometric()
+            throw new PassphraseNeeded(changed)
+        }
+        throw e
+    }
+    applyPayload(payload)
+    vaultKey = { key, salt: vault.salt, params: checkKdfParams(vault.kdf_params) }
+}
+
+/** After a passphrase unlock: offer fingerprint unlock once. */
+async function offerBiometric (): Promise<void> {
+    if (localStorage.getItem('tm.bioAsked') === '1' || !await biometricAvailable() || await biometricEnabled()) {
+        return
+    }
+    localStorage.setItem('tm.bioAsked', '1')
+    const ok = await dialog({
+        title: 'Unlock with fingerprint?',
+        message: 'Next time, open Tabby with your fingerprint or face instead of typing the master passphrase. The vault key stays in this phone\'s secure hardware and is only released after your fingerprint. You can turn it off in Account.',
+        ok: 'Turn on',
+        cancel: 'Not now',
+    })
+    if (!ok) {
+        return
+    }
+    try {
+        await enableBiometric()
+        toast('Fingerprint unlock on')
+    } catch (e) {
+        if (secureErrorCode(e) !== 'BIOMETRIC_CANCELLED') {
+            toast('Could not turn on fingerprint unlock')
+        }
+    }
+}
+
+// ---------- unlock ----------
+
+function unlockScreen (autoBiometric = true): void {
+    forget()
+    const err = errorBox()
+    const pass = secretInput('Master passphrase', 'current-password')
+    const progress = el('div', { class: 'progress', hidden: true }, el('div', { class: 'bar' }))
+    const submit = el('button', { type: 'submit', class: 'primary' }, 'Unlock')
+    const bio = el('button', { type: 'button', class: 'secondary bio', hidden: true }, icon('fingerprint', 20), 'Unlock with fingerprint')
+    const form = el('form', { class: 'card' },
+        bio,
+        el('label', {}, 'Master passphrase'), pass.wrap, progress, err, submit,
+        el('button', { type: 'button', class: 'link', onclick: () => void doLogout() }, 'Log out'),
+    )
+    const bioUnlock = async (): Promise<void> => {
+        setError(err, null)
+        bio.disabled = true
+        try {
+            await unlockWithBiometric()
+            hostsScreen()
+        } catch (e: any) {
+            const code = secureErrorCode(e)
+            if (code === 'BIOMETRIC_CANCELLED') {
+                pass.input.focus()
+            } else if (code === 'BIOMETRIC_INVALIDATED') {
+                bio.hidden = true
+                setError(err, 'Fingerprints changed on this phone, so fingerprint unlock was turned off. Enter your passphrase; you can turn it on again.')
+            } else if (e instanceof PassphraseNeeded) {
+                bio.hidden = !await biometricEnabled()
+                setError(err, e.message)
+            } else {
+                setError(err, code.startsWith('BIOMETRIC_') ? 'Fingerprint did not work. Enter your passphrase.' : e.message)
+            }
+        } finally {
+            bio.disabled = false
+        }
+    }
+    bio.addEventListener('click', () => void bioUnlock())
+    form.addEventListener('submit', e => {
+        e.preventDefault()
+        setError(err, null)
+        if (!pass.input.value) {
+            setError(err, 'Enter your master passphrase')
+            return
+        }
+        void busy(submit, 'Unlocking…', async () => {
+            try {
+                const vault = await api.getVault()
+                if (!vault) {
+                    setError(err, 'Nothing synced yet. Sign in on the Tabby desktop app and set a master passphrase first.')
+                    return
+                }
+                progress.hidden = false
+                const bar = progress.firstElementChild as HTMLElement
+                const key = await deriveKey(pass.input.value, vault.salt, vault.kdf_params, f => { bar.style.width = `${Math.round(f * 100)}%` })
+                let payload: Payload
+                try {
+                    payload = await decryptVault<Payload>(vault, key)
+                } catch (e) {
+                    key.fill(0)
+                    throw e
+                }
+                applyPayload(payload)
+                vaultKey = { key, salt: vault.salt, params: checkKdfParams(vault.kdf_params) }
+                pass.input.value = ''
+                hostsScreen()
+                void offerBiometric()
+            } catch (e: any) {
+                progress.hidden = true
+                setError(err, e instanceof WrongPassphraseError ? 'Wrong master passphrase' : e.message)
+            }
+        })
+    })
+    show(el('main', { class: 'center' },
+        brand(api.settings.email ?? ''),
+        form,
+        el('p', { class: 'muted small' }, 'Your passphrase never leaves this phone. Hosts, passwords and keys are decrypted here.'),
+    ))
+    void biometricEnabled().then(on => {
+        if (!on) {
+            pass.input.focus()
+            return
+        }
+        bio.hidden = false
+        if (autoBiometric) {
+            void bioUnlock()
+        }
+    })
+}
+
+async function doLogout (): Promise<void> {
+    forget()
+    await disableBiometric()
+    localStorage.removeItem('tm.bioAsked')
+    await api.logout()
+    loginScreen()
+}
+
+// ---------- account ----------
+
+function accountSheet (): void {
+    const close = (): void => overlay.remove()
+    const toggle = el('input', { type: 'checkbox', class: 'switch' })
+    const bioRow = el('div', { class: 'row', hidden: true },
+        el('span', {}, icon('fingerprint', 16), ' Fingerprint unlock'), toggle)
+    void Promise.all([biometricAvailable(), biometricEnabled()]).then(([available, on]) => {
+        toggle.checked = on
+        bioRow.hidden = !available && !on
+    })
+    toggle.addEventListener('change', () => {
+        toggle.disabled = true
+        const want = toggle.checked
+        ;(want ? enableBiometric() : disableBiometric())
+            .then(() => toast(want ? 'Fingerprint unlock on' : 'Fingerprint unlock off'))
+            .catch(() => { toggle.checked = !want })
+            .finally(() => { toggle.disabled = false })
+    })
+    const row = (label: string, value: string): HTMLElement =>
+        el('div', { class: 'row' }, el('span', { class: 'muted' }, label), el('span', { class: 'val mono' }, value))
+    const sheet = el('div', { class: 'sheet' },
+        el('div', { class: 'handle' }),
+        el('div', { class: 'sheet-head' },
+            el('div', { class: 'avatar big', style: 'background:linear-gradient(135deg,#10b981,#3b82f6)' }, (api.settings.email?.[0] ?? '?').toUpperCase()),
+            el('div', {}, el('h3', {}, 'Account'), el('div', { class: 'muted small' }, api.settings.email ?? '')),
+        ),
+        row('Server', api.settings.server),
+        bioRow,
+        el('button', { class: 'secondary danger-text', onclick: () => { close(); void doLogout() } }, 'Log out'),
+        el('button', { class: 'link', onclick: close }, 'Close'),
+    )
+    const overlay = el('div', { class: 'overlay', onclick: (e: Event) => { if (e.target === overlay) { close() } } }, sheet)
+    document.body.append(overlay)
+}
+
+// ---------- hosts ----------
+
+const PALETTE = ['#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981', '#06b6d4', '#ef4444', '#6366f1']
+function colorFor (s: string): string {
+    let h = 0
+    for (const c of s) {
+        h = (h * 31 + c.charCodeAt(0)) | 0
+    }
+    return PALETTE[Math.abs(h) % PALETTE.length]
+}
+
+function address (h: Host): string {
+    return `${h.user ? h.user + '@' : ''}${h.host}${h.port !== 22 ? ':' + h.port : ''}`
+}
+
+function hostsScreen (): void {
+    const search = el('input', { type: 'search', placeholder: 'Search hosts', autocapitalize: 'off', spellcheck: 'false' })
+    const list = el('div', { class: 'list' })
+
+    const render = (): void => {
+        const q = search.value.trim().toLowerCase()
+        const shown = hosts.filter(h => !q || [h.name, h.host, h.user, h.group].some(v => v.toLowerCase().includes(q)))
+        const nodes: Node[] = []
+        let lastGroup: string|null = null
+        for (const h of shown) {
+            if (h.group !== lastGroup) {
+                lastGroup = h.group
+                nodes.push(el('div', { class: 'group' }, h.group || 'Ungrouped'))
+            }
+            const more = el('button', { class: 'more', 'aria-label': 'Details' }, icon('more', 18))
+            more.addEventListener('click', e => {
+                e.stopPropagation()
+                hostSheet(h)
+            })
+            nodes.push(el('div', { class: 'host', role: 'button', tabindex: 0, onclick: () => connectOrDetails(h) },
+                el('div', { class: 'avatar', style: `background:${colorFor(h.name)}` }, (h.name[0] ?? '?').toUpperCase()),
+                el('div', { class: 'info' },
+                    el('div', { class: 'name' }, h.name),
+                    el('div', { class: 'addr' }, address(h)),
+                ),
+                el('div', { class: 'badges' },
+                    h.password && el('span', { class: 'badge', title: 'Password saved' }, icon('lock', 16)),
+                    h.keys.length > 0 && el('span', { class: 'badge', title: 'Key saved' }, icon('key', 16)),
+                ),
+                more,
+            ))
+        }
+        if (!shown.length) {
+            nodes.push(el('div', { class: 'empty' }, q ? 'No hosts match your search' : 'No hosts yet. Add them in the Tabby desktop app.'))
+        }
+        list.replaceChildren(...nodes)
+    }
+    search.addEventListener('input', render)
+    render()
+
+    show(
+        el('header', { class: 'top' },
+            el('div', {},
+                el('h2', {}, 'Hosts'),
+                el('button', { class: 'account-link muted small', onclick: accountSheet }, el('span', {}, `${hosts.length} ${hosts.length === 1 ? 'host' : 'hosts'} · ${api.settings.email ?? ''}`), icon('chevronDown', 14)),
+            ),
+            el('div', { class: 'top-actions' },
+                hasSessions() > 0 && el('button', { class: 'sessions', onclick: showTerminal }, icon('terminal', 18), `${hasSessions()}`),
+                refreshButton(),
+                el('button', { class: 'icon', title: 'New host', 'aria-label': 'New host', onclick: () => editScreen(null) }, icon('plus', 20)),
+                el('button', { class: 'icon', title: 'Lock', 'aria-label': 'Lock', onclick: () => unlockScreen(false) }, icon('lock', 20)),
+            ),
+        ),
+        el('div', { class: 'search' }, search),
+        list,
+    )
+}
+
+function refreshButton (): HTMLButtonElement {
+    const b = el('button', { class: 'icon', title: 'Refresh', 'aria-label': 'Refresh' }, icon('refresh', 20))
+    b.addEventListener('click', () => {
+        b.classList.add('spinning')
+        b.disabled = true
+        refreshVault()
+            .then(() => {
+                hostsScreen()
+                toast('Up to date')
+            })
+            .catch(e => {
+                b.classList.remove('spinning')
+                b.disabled = false
+                toast(`Refresh failed: ${e.message}`)
+            })
+    })
+    return b
+}
+
+function connectProblem (h: Host): string|null {
+    if (h.type !== 'ssh') {
+        return `${h.type} connections are only available on desktop.`
+    }
+    if (h.jumpHost) {
+        return 'This host uses a jump host, which the mobile app does not support yet.'
+    }
+    return null
+}
+
+function canConnect (h: Host): boolean {
+    return !connectProblem(h)
+}
+
+/** Tap on a host: connect right away (like Termius), or show why it cannot. */
+function connectOrDetails (h: Host): void {
+    const needsConfirm = h.suggestions.some(sg => sg.reason === 'other-server') && !h.password && !h.keys.length
+    if (canConnect(h) && !needsConfirm) {
+        void openSession(h)
+    } else {
+        hostSheet(h)
+    }
+}
+
+function hostSheet (h: Host): void {
+    const close = (): void => overlay.remove()
+    const passwordRow = (): HTMLElement|null => {
+        if (!h.password) {
+            return null
+        }
+        const value = el('span', { class: 'mono' }, '••••••••')
+        let visible = false
+        const eye = el('button', { class: 'eye inline' })
+        setEye(eye, false, 16)
+        eye.addEventListener('click', () => {
+            visible = !visible
+            value.textContent = visible ? h.password! : '••••••••'
+            setEye(eye, visible, 16)
+        })
+        return el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Password'), el('span', { class: 'val' }, value, eye))
+    }
+    const keyRow = (description: string): HTMLElement =>
+        el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Key'), el('span', { class: 'val' }, el('span', { class: 'key-icon' }, icon('key', 15)), description))
+    const row = (label: string, value: string): HTMLElement =>
+        el('div', { class: 'row' }, el('span', { class: 'muted' }, label), el('span', { class: 'val mono' }, value))
+
+    const sheet = el('div', { class: 'sheet' },
+        el('div', { class: 'handle' }),
+        el('div', { class: 'sheet-head' },
+            el('div', { class: 'avatar big', style: `background:${colorFor(h.name)}` }, (h.name[0] ?? '?').toUpperCase()),
+            el('div', {}, el('h3', {}, h.name), el('div', { class: 'muted small' }, h.group || h.type.toUpperCase())),
+        ),
+        row('Host', h.host),
+        row('Port', String(h.port)),
+        h.user && row('User', h.user),
+        passwordRow(),
+        ...h.keys.map(k => keyRow(k.description)),
+        h.missingKeys > 0 && el('div', { class: 'warn' }, `${h.missingKeys} key file(s) exist only on a desktop. Open Tabby desktop with sync on to upload them.`),
+        connectProblem(h) && el('div', { class: 'warn' }, connectProblem(h)!),
+        suggestionBox(h, close),
+        el('div', { class: 'actions' },
+            el('button', { class: 'secondary', onclick: () => { close(); editScreen(h) } }, icon('pencil', 16), 'Edit'),
+            el('button', { class: 'primary', disabled: !canConnect(h), onclick: () => { close(); void openSession(h) } }, icon('terminal', 16), 'Connect'),
+        ),
+        el('button', { class: 'link', onclick: close }, 'Close'),
+    )
+    const overlay = el('div', { class: 'overlay', onclick: (e: Event) => { if (e.target === overlay) { close() } } }, sheet)
+    document.body.append(overlay)
+}
+
+/** Confirm-only: link a saved password that could not be matched automatically. */
+function suggestionBox (h: Host, closeSheet: () => void): HTMLElement|null {
+    if (!h.suggestions.length) {
+        return null
+    }
+    const err = errorBox()
+    const use = (sg: PasswordSuggestion, button: HTMLButtonElement): void => {
+        void busy(button, 'Saving…', async () => {
+            try {
+                await saveEdit(h.id, {
+                    name: h.name,
+                    host: h.host,
+                    port: h.port,
+                    user: sg.reason === 'choose-user' ? sg.user : h.user,
+                    password: sg.password,
+                    privateKey: h.keys[0]?.data ?? '',
+                })
+                closeSheet()
+                hostsScreen()
+                const updated = hosts.find(x => x.id === h.id)
+                if (updated) {
+                    hostSheet(updated)
+                }
+                toast('Password linked')
+            } catch (e: any) {
+                setError(err, e.message)
+            }
+        })
+    }
+    const choose = h.suggestions[0].reason === 'choose-user'
+    const items = h.suggestions.map(sg => {
+        const b = el('button', { type: 'button', class: 'secondary' }, choose ? `Use ${sg.user}` : 'Use it')
+        b.addEventListener('click', () => use(sg, b))
+        return choose
+            ? b
+            : el('div', { class: 'suggestion-row' },
+                el('div', { class: 'small' }, 'Saved for ', el('span', { class: 'mono' }, sg.host ? `${sg.user}@${sg.host}${sg.port !== 22 ? ':' + sg.port : ''}` : sg.user), sg.host ? '' : ' (no server recorded)'),
+                b)
+    })
+    return el('div', { class: 'suggestion' },
+        el('div', { class: 'suggestion-title' }, icon('key', 15), choose ? 'Choose the user' : 'Saved password found'),
+        el('p', { class: 'muted small' }, choose
+            ? `This host has no username. Passwords are saved for ${h.suggestions.length} users on this server:`
+            : 'A password for this user is saved without this server address (under another name, or with no server recorded). If it belongs to this server, link it:'),
+        el('div', { class: choose ? 'suggestion-users' : '' }, ...items),
+        err,
+    )
+}
+
+// ---------- edit ----------
+
+/**
+ * Every change goes to the latest vault: download, decrypt, apply, encrypt,
+ * upload with base_version. If another device saved in between (409) we start
+ * again, so nothing they wrote is overwritten.
+ */
+async function saveChange (change: (items: Record<string, any>) => Record<string, any>): Promise<void> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+        const key = vaultKey
+        if (!key) {
+            throw new Error('The app is locked')
+        }
+        const remote = await api.getVault()
+        if (!remote) {
+            throw new Error('The synced data was deleted on another device')
+        }
+        if (remote.salt !== key.salt) {
+            await disableBiometric()
+            unlockScreen(false)
+            throw new Error('The master passphrase was changed on another device. Unlock again.')
+        }
+        const payload = await decryptVault<Payload>(remote, key.key)
+        const updated: Payload = { format: PAYLOAD_FORMAT, items: change(payload.items) }
+        const encrypted = await encryptVault(updated, key)
+        try {
+            await api.saveVault(remote.version, encrypted)
+            applyPayload(updated)
+            return
+        } catch (e) {
+            if (!(e instanceof api.ApiError && e.status === 409)) {
+                throw e
+            }
+        }
+    }
+    throw new Error('Another device keeps saving at the same time. Try again.')
+}
+
+async function saveEdit (id: string, edit: HostEdit): Promise<void> {
+    await saveChange(items => applyHostEdit(items, id, edit))
+}
+
+function applyPayload (payload: Payload): void {
+    hosts = hostsFromPayload(payload)
+    groups = groupsFromPayload(payload)
+}
+
+/** Pull the latest hosts from sync (button, and when the app comes back). */
+let refreshing: Promise<void>|null = null
+async function refreshVault (): Promise<void> {
+    refreshing ??= (async () => {
+        try {
+            const key = vaultKey
+            const remote = key && await api.getVault()
+            if (!key || !remote) {
+                return
+            }
+            if (remote.salt !== key.salt) {
+                await disableBiometric()
+                unlockScreen(false)
+                throw new Error('The master passphrase was changed on another device. Unlock again.')
+            }
+            applyPayload(await decryptVault<Payload>(remote, key.key))
+        } finally {
+            refreshing = null
+        }
+    })()
+    return refreshing
+}
+
+function field (label: string, input: HTMLElement): HTMLElement[] {
+    return [el('label', {}, label), input]
+}
+
+const MAX_KEY_FILE = 64 * 1024
+
+/** h = null: create a new host. */
+function editScreen (h: Host|null): void {
+    const err = errorBox()
+    const name = el('input', { value: h?.name ?? '', autocapitalize: 'off', spellcheck: 'false', placeholder: 'My server' })
+    const host = el('input', { value: h?.host ?? '', inputmode: 'url', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: 'example.com or 192.168.1.10' })
+    const port = el('input', { value: String(h?.port ?? 22), inputmode: 'numeric', placeholder: '22' })
+    const user = el('input', { value: h?.user ?? '', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: 'root' })
+    const password = secretInput('No saved password', 'new-password')
+    password.input.value = h?.password ?? ''
+
+    const group = el('select', {},
+        el('option', { value: '' }, 'No group'),
+        ...groups.map(g => el('option', { value: g.id }, g.name || 'Unnamed group')),
+    )
+    group.value = h?.groupId ?? ''
+
+    // ---- SSH key: pick a file (OpenSSH, PEM or PuTTY .ppk) or paste ----
+    let keyName: string|undefined
+    const keyText = el('textarea', {
+        class: 'key masked', rows: 4, autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false',
+        placeholder: 'Choose a key file, or paste -----BEGIN OPENSSH PRIVATE KEY----- / PuTTY .ppk',
+    })
+    keyText.value = h?.keys[0]?.data.trim() ?? ''
+    const keyEye = el('button', { type: 'button', class: 'eye' })
+    setEye(keyEye, false)
+    keyEye.addEventListener('click', () => setEye(keyEye, !keyText.classList.toggle('masked')))
+    const keyLabel = el('span', { class: 'key-file muted small' }, h?.keys[0]?.description ?? '')
+    const fileInput = el('input', { type: 'file', hidden: true })
+    fileInput.addEventListener('change', async () => {
+        const file = fileInput.files?.[0]
+        fileInput.value = ''
+        if (!file) {
+            return
+        }
+        if (file.size > MAX_KEY_FILE) {
+            setError(err, 'That file is too large to be an SSH key.')
+            return
+        }
+        const text = (await file.text()).trim()
+        const problem = keyProblem(text)
+        if (problem) {
+            setError(err, `${file.name}: ${problem}`)
+            return
+        }
+        setError(err, null)
+        keyText.value = text
+        keyName = file.name
+        keyLabel.textContent = file.name
+    })
+    const pickKey = el('button', { type: 'button', class: 'secondary pick', onclick: () => fileInput.click() }, icon('key', 16), 'Choose key file')
+    const clearKey = el('button', { type: 'button', class: 'link small', onclick: () => { keyText.value = ''; keyName = undefined; keyLabel.textContent = '' } }, 'Remove')
+
+    const save = el('button', { type: 'submit', class: 'primary' }, h ? 'Save' : 'Add host')
+    const close = (): void => overlay.remove()
+    const form = el('form', { class: 'sheet edit' },
+        el('div', { class: 'handle' }),
+        el('h3', {}, h ? 'Edit host' : 'New host'),
+        ...field('Name', name),
+        el('div', { class: 'two' },
+            el('div', {}, ...field('Host', host)),
+            el('div', { class: 'port' }, ...field('Port', port)),
+        ),
+        ...field('Username', user),
+        ...field('Password', password.wrap),
+        el('div', { class: 'label-row' }, el('label', {}, 'SSH private key'), clearKey),
+        el('div', { class: 'key-pick' }, pickKey, keyLabel),
+        fileInput,
+        el('div', { class: 'secret' }, keyText, keyEye),
+        ...field('Group', group),
+        h && h.missingKeys > 0 && el('div', { class: 'warn' }, 'This host also uses a key file that is only on a desktop. Saving a key here replaces it.'),
+        err,
+        save,
+        h && el('button', { type: 'button', class: 'link danger-text', onclick: () => void removeHost() }, icon('trash', 16), 'Delete host'),
+        el('button', { type: 'button', class: 'link', onclick: close }, 'Cancel'),
+    )
+    const removeHost = async (): Promise<void> => {
+        if (!h) {
+            return
+        }
+        const ok = await dialog({
+            title: `Delete ${h.name}?`,
+            message: 'It is removed on all your devices. Its saved password and key are removed too, unless another host uses them.',
+            danger: true,
+            ok: 'Delete',
+        })
+        if (!ok) {
+            return
+        }
+        try {
+            await saveChange(items => deleteHost(items, h.id))
+            close()
+            hostsScreen()
+            toast('Host deleted')
+        } catch (e: any) {
+            setError(err, e.message)
+        }
+    }
+    form.addEventListener('input', () => setError(err, null))
+    form.addEventListener('submit', e => {
+        e.preventDefault()
+        const edit: HostEdit = {
+            name: name.value.trim() || host.value.trim(),
+            host: host.value.trim(),
+            port: Number(port.value.trim() || '22'),
+            user: user.value.trim(),
+            password: password.input.value,
+            privateKey: keyText.value,
+            keyName,
+            groupId: group.value,
+        }
+        const problem = validateEdit(edit)
+        setError(err, problem)
+        if (problem) {
+            return
+        }
+        void busy(save, 'Saving…', async () => {
+            try {
+                let id = h?.id ?? ''
+                if (h) {
+                    await saveEdit(h.id, edit)
+                } else {
+                    await saveChange(items => {
+                        const [out, newId] = addHost(items, edit, crypto.randomUUID())
+                        id = newId
+                        return out
+                    })
+                }
+                close()
+                hostsScreen()
+                const updated = hosts.find(x => x.id === id)
+                if (updated) {
+                    hostSheet(updated)
+                }
+                toast(h ? 'Saved' : 'Host added')
+            } catch (e: any) {
+                setError(err, e instanceof WrongPassphraseError ? 'The synced data no longer opens with this passphrase. Unlock again.' : e.message)
+            }
+        })
+    })
+    const overlay = el('div', { class: 'overlay' }, form)
+    document.body.append(overlay)
+    if (!h) {
+        host.focus()
+    }
+}
+
+// ---------- lifecycle ----------
+
+initTerminal({
+    onHide: () => {
+        if (vaultKey) {
+            hostsScreen()
+        }
+    },
+    onSavePassword: async (h, password, user) => {
+        const current = hosts.find(x => x.id === h.id) ?? h
+        await saveEdit(h.id, {
+            name: current.name,
+            host: current.host,
+            port: current.port,
+            user: current.user || user,
+            password,
+            privateKey: current.keys[0]?.data ?? '',
+        })
+    },
+})
+
+// Android back button: close the top-most layer, never quit while sessions run
+void App.addListener('backButton', () => {
+    const dialogCancel = document.querySelector<HTMLButtonElement>('.dialog-overlay .dialog-buttons .secondary')
+    const selectPanel = document.querySelector('.select-panel')
+    const overlay = document.querySelector('.overlay:not(.dialog-overlay)')
+    if (dialogCancel) {
+        dialogCancel.click()
+    } else if (selectPanel) {
+        selectPanel.remove()
+    } else if (overlay) {
+        overlay.remove()
+    } else if (isTerminalVisible()) {
+        hideTerminal()
+    } else {
+        void App.minimizeApp()
+    }
+}).catch(() => null)
+
+// Lock when the app has been in the background for a while
+const AUTO_LOCK_MS = 5 * 60 * 1000
+let hiddenAt = 0
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+        hiddenAt = Date.now()
+    } else if (vaultKey && Date.now() - hiddenAt > AUTO_LOCK_MS) {
+        unlockScreen()
+    } else if (vaultKey && !document.querySelector('.overlay') && !isTerminalVisible()) {
+        // Back in the app: pick up changes made on other devices
+        refreshVault().then(() => {
+            if (vaultKey && !document.querySelector('.overlay') && !isTerminalVisible()) {
+                hostsScreen()
+            }
+        }).catch(() => null)
+    }
+})
+
+api.onLoggedOut(() => {
+    forget()
+    void disableBiometric()
+    loginScreen()
+})
+
+void api.isLoggedIn().then(loggedIn => loggedIn ? unlockScreen() : loginScreen())

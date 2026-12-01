@@ -1,0 +1,5 @@
+node_modules/
+dist/
+# built by native/build-*.sh
+android/app/libs/sshcore.aar
+ios/App/Sshcore.xcframework/

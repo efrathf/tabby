@@ -1,0 +1,14 @@
+package com.tabbycloud.mobile;
+
+import android.os.Bundle;
+
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(SshPlugin.class);
+        registerPlugin(SecureStorePlugin.class);
+        super.onCreate(savedInstanceState);
+    }
+}
