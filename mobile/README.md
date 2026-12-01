@@ -58,6 +58,25 @@ npm run native:ios        # on a Mac: build ios/App/Sshcore.xcframework
 npx cap sync ios && npx cap open ios   # on a Mac with Xcode
 ```
 
+### Release builds
+
+Android: create `android/keystore.properties` (git-ignored, keep a backup of
+the keystore — losing it means you can't update the app on Play):
+
+```properties
+storeFile=tabby-release.jks
+storePassword=…
+keyAlias=tabby
+keyPassword=…
+```
+
+then `npm run apk:release` (→ `android/app/build/outputs/apk/release/app-release.apk`)
+or `npm run aab` for Google Play (→ `android/app/build/outputs/bundle/release/app-release.aab`).
+
+iOS: `npm run native:ios && npm run ios`, then in Xcode pick your Team under
+Signing & Capabilities, select "Any iOS Device (arm64)", Product → Archive →
+Distribute App.
+
 The Android build needs a full JDK 17 (with `jlink`) in `JAVA_HOME` and
 `ANDROID_HOME` pointing at the Android SDK (with an NDK installed).
 
