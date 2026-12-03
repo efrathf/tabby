@@ -24,7 +24,7 @@ interface HostEntry {
     initials: string
     avatarColor: string
     iconClass: string
-    lastUsed: number|null
+    lastUsed: number | null
 }
 
 const AVATAR_COLORS = ['#3b82f6', '#8b5cf6', '#ec4899', '#f97316', '#10b981', '#06b6d4', '#eab308', '#ef4444', '#6366f1', '#14b8a6']
@@ -38,7 +38,7 @@ const TYPE_ICONS: Record<string, string> = {
 
 export type HomeView = 'hosts' | 'sftp'
 
-function hashString (value: string): number {
+function hashString(value: string): number {
     let h = 0
     for (let i = 0; i < value.length; i++) {
         h = (h * 31 + value.charCodeAt(i)) >>> 0
@@ -46,7 +46,7 @@ function hashString (value: string): number {
     return h
 }
 
-function initialsOf (name: string): string {
+function initialsOf(name: string): string {
     const words = name.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(x => x)
     if (!words.length) {
         return '?'
@@ -55,7 +55,7 @@ function initialsOf (name: string): string {
 }
 
 interface SyncStatusView {
-    email: string|null
+    email: string | null
     state: string
     message?: string
 }
@@ -86,17 +86,17 @@ export class StartPageComponent extends BaseComponent {
 
     view: HomeView = window.localStorage.startPageView === 'sftp' ? 'sftp' : 'hosts'
     connectedIds = new Set<string>()
-    sync: SyncStatusView|null = null
+    sync: SyncStatusView | null = null
     now = Date.now()
 
     query = ''
     activeGroup = ALL
-    layout: 'grid'|'list' = window.localStorage.startPageLayout === 'list' ? 'list' : 'grid'
+    layout: 'grid' | 'list' = window.localStorage.startPageLayout === 'list' ? 'list' : 'grid'
     showBuiltin = window.localStorage.startPageShowBuiltin === '1'
     builtinCount = 0
     private lastUsed: Record<string, number> = {}
 
-    constructor (
+    constructor(
         private profiles: ProfilesService,
         private config: ConfigService,
         private platform: PlatformService,
@@ -109,7 +109,7 @@ export class StartPageComponent extends BaseComponent {
         super()
     }
 
-    async ngOnInit (): Promise<void> {
+    async ngOnInit(): Promise<void> {
         await this.reload()
         this.subscribeUntilDestroyed(this.config.changed$, () => this.reload())
         this.updateConnected()
@@ -121,7 +121,7 @@ export class StartPageComponent extends BaseComponent {
         this.destroyed$.subscribe(() => clearInterval(timer))
     }
 
-    private async reload (): Promise<void> {
+    private async reload(): Promise<void> {
         const all = await this.profiles.getProfiles({ includeBuiltin: this.config.store.terminal.showBuiltinProfiles })
         const visible = all.filter(p => !p.isTemplate && p.id && !this.config.store.profileBlacklist.includes(p.id))
         this.builtinCount = visible.filter(p => p.isBuiltin).length
@@ -151,7 +151,7 @@ export class StartPageComponent extends BaseComponent {
         this.applyFilter()
     }
 
-    private toEntry (profile: PartialProfile<Profile>): HostEntry {
+    private toEntry(profile: PartialProfile<Profile>): HostEntry {
         const provider = this.profiles.providerForProfile(profile)
         const o: any = this.profiles.getConfigProxyForProfile(profile).options ?? {}
         const address = o.host
@@ -179,7 +179,7 @@ export class StartPageComponent extends BaseComponent {
         }
     }
 
-    applyFilter (): void {
+    applyFilter(): void {
         let list = this.activeGroup === ALL ? this.hosts
             : this.activeGroup === RECENT ? this.recent
                 : this.hosts.filter(h => h.groupId === this.activeGroup)
@@ -197,23 +197,23 @@ export class StartPageComponent extends BaseComponent {
         this.filtered = list
     }
 
-    selectGroup (id: string): void {
+    selectGroup(id: string): void {
         this.activeGroup = id
         this.applyFilter()
     }
 
-    toggleBuiltin (): void {
+    toggleBuiltin(): void {
         this.showBuiltin = !this.showBuiltin
         window.localStorage.startPageShowBuiltin = this.showBuiltin ? '1' : '0'
         this.reload()
     }
 
-    setLayout (layout: 'grid'|'list'): void {
+    setLayout(layout: 'grid' | 'list'): void {
         this.layout = layout
         window.localStorage.startPageLayout = layout
     }
 
-    async onSearchEnter (): Promise<void> {
+    async onSearchEnter(): Promise<void> {
         if (this.filtered.length) {
             await this.connect(this.filtered[0])
             return
@@ -226,29 +226,29 @@ export class StartPageComponent extends BaseComponent {
         }
     }
 
-    async connect (host: HostEntry): Promise<void> {
+    async connect(host: HostEntry): Promise<void> {
         await this.profiles.launchProfile(host.profile)
     }
 
-    setView (view: HomeView): void {
+    setView(view: HomeView): void {
         this.view = view
         window.localStorage.startPageView = view
         this.applyFilter()
     }
 
-    async openSFTP (host: HostEntry): Promise<void> {
+    async openSFTP(host: HostEntry): Promise<void> {
         const { SFTPTabComponent } = window['nodeRequire']('tabby-ssh')
         const profile = this.profiles.getConfigProxyForProfile(host.profile)
         this.app.openNewTabRaw({ type: SFTPTabComponent, inputs: { profile } })
         this.profiles.markProfileUsed(host.profile)
     }
 
-    openLocalTerminal (): void {
+    openLocalTerminal(): void {
         const { TerminalService } = window['nodeRequire']('tabby-local')
         this.injector.get(TerminalService).openTab()
     }
 
-    openSettings (section?: string): void {
+    openSettings(section?: string): void {
         const { SettingsTabComponent } = window['nodeRequire']('tabby-settings')
         const existing = this.app.tabs.find(tab => tab instanceof SettingsTabComponent) as any
         if (existing) {
@@ -261,7 +261,7 @@ export class StartPageComponent extends BaseComponent {
         }
     }
 
-    signInToSync (): void {
+    signInToSync(): void {
         const cloud = this.cloudSync()
         if (cloud) {
             cloud.signIn(true)
@@ -270,7 +270,7 @@ export class StartPageComponent extends BaseComponent {
         }
     }
 
-    lastUsedLabel (host: HostEntry): string {
+    lastUsedLabel(host: HostEntry): string {
         if (!host.lastUsed) {
             return this.translate.instant('Never connected')
         }
@@ -292,19 +292,19 @@ export class StartPageComponent extends BaseComponent {
         return new Date(host.lastUsed).toLocaleDateString()
     }
 
-    isConnected (host: HostEntry): boolean {
+    isConnected(host: HostEntry): boolean {
         return !!host.profile.id && this.connectedIds.has(host.profile.id)
     }
 
-    get sshCount (): number {
+    get sshCount(): number {
         return this.hosts.filter(h => h.isSSH).length
     }
 
-    get connectedCount (): number {
+    get connectedCount(): number {
         return this.hosts.filter(h => this.isConnected(h)).length
     }
 
-    private updateConnected (): void {
+    private updateConnected(): void {
         const ids = new Set<string>()
         const visit = (tab: BaseTabComponent) => {
             if (tab instanceof SplitTabComponent) {
@@ -321,7 +321,7 @@ export class StartPageComponent extends BaseComponent {
     }
 
     /** The cloud plugin is optional; show its status in the sidebar when present. */
-    private cloudSync (): any {
+    private cloudSync(): any {
         try {
             const { CloudSyncService } = window['nodeRequire']('tabby-cloud')
             return this.injector.get(CloudSyncService)
@@ -330,7 +330,7 @@ export class StartPageComponent extends BaseComponent {
         }
     }
 
-    private watchSync (): void {
+    private watchSync(): void {
         const cloud = this.cloudSync()
         if (!cloud) {
             return
@@ -340,18 +340,18 @@ export class StartPageComponent extends BaseComponent {
         })
     }
 
-    canEdit (host: HostEntry): boolean {
+    canEdit(host: HostEntry): boolean {
         return !(host.profile.isBuiltin ?? host.profile.isTemplate)
     }
 
-    async edit (host: HostEntry): Promise<void> {
+    async edit(host: HostEntry): Promise<void> {
         const result = await this.openEditor(host.profile)
         if (!result) { return }
         await this.profiles.writeProfile(result)
         await this.config.save()
     }
 
-    async newHost (): Promise<void> {
+    async newHost(): Promise<void> {
         const all = await this.profiles.getProfiles({ includeBuiltin: true })
         const template = all.find(p => p.isTemplate && p.type === 'ssh') ?? all.find(p => p.isTemplate)
         if (!template) { return }
@@ -370,7 +370,7 @@ export class StartPageComponent extends BaseComponent {
         await this.config.save()
     }
 
-    private async openEditor (profile: PartialProfile<Profile>): Promise<PartialProfile<Profile>|null> {
+    private async openEditor(profile: PartialProfile<Profile>): Promise<PartialProfile<Profile> | null> {
         const { EditProfileModalComponent } = window['nodeRequire']('tabby-settings')
         const provider = this.profiles.providerForProfile(profile)
         if (!provider) { return null }
@@ -384,7 +384,7 @@ export class StartPageComponent extends BaseComponent {
         return result
     }
 
-    contextMenu (host: HostEntry, event: MouseEvent): void {
+    contextMenu(host: HostEntry, event: MouseEvent): void {
         event.preventDefault()
         this.platform.popupContextMenu([
             {
@@ -413,7 +413,7 @@ export class StartPageComponent extends BaseComponent {
     }
 
     // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
-    hostTrackBy (_, host: HostEntry): any {
+    hostTrackBy(_, host: HostEntry): any {
         return host.profile.id
     }
 }
