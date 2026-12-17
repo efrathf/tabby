@@ -3,7 +3,7 @@ import * as api from './api.ts'
 import { checkKdfParams, decryptVault, deriveKey, encryptVault, fromBase64, toBase64, VaultKey, WrongPassphraseError } from './crypto.ts'
 import { SecureStore, secureErrorCode } from './secure.ts'
 import { OS_ICONS, osIconForeground } from './osIcons.ts'
-import { addHost, applyHostEdit, deleteHost, setDetectedOs, groupsFromPayload, Host, HostEdit, PasswordSuggestion, hostsFromPayload, keyProblem, Payload, PAYLOAD_FORMAT, validateEdit } from './hosts.ts'
+import { addHost, applyHostEdit, deleteHost, findGroupByName, setDetectedOs, groupsFromPayload, Host, HostEdit, PasswordSuggestion, hostsFromPayload, keyProblem, Payload, PAYLOAD_FORMAT, validateEdit } from './hosts.ts'
 import { dialog, toast } from './dialog.ts'
 import { icon, IconName, setEye } from './icons.ts'
 import { App } from '@capacitor/app'
@@ -77,11 +77,11 @@ async function busy (button: HTMLButtonElement, label: string, fn: () => Promise
     }
 }
 
-function brand (subtitle: string): HTMLElement {
+function authHeading (title: string, mark: IconName, subtitle?: string): HTMLElement {
     return el('div', { class: 'brand' },
-        el('div', { class: 'logo' }, icon('terminal', 30)),
-        el('h1', {}, 'Tabby'),
-        el('p', { class: 'muted' }, subtitle),
+        el('div', { class: 'logo' }, icon(mark, 32)),
+        el('h1', {}, title),
+        subtitle && el('p', { class: 'muted' }, subtitle),
     )
 }
 
@@ -89,11 +89,13 @@ function brand (subtitle: string): HTMLElement {
 
 function loginScreen (): void {
     const err = errorBox()
-    const server = el('input', { type: 'url', value: api.settings.server, autocapitalize: 'off', spellcheck: 'false' })
+    const server = el('input', { id: 'server-address', type: 'url', value: api.settings.server, autocapitalize: 'off', spellcheck: 'false' })
     const apiKey = secretInput('API key', 'off')
+    apiKey.input.id = 'server-api-key'
     apiKey.input.value = api.settings.apiKey
-    const email = el('input', { type: 'email', placeholder: 'Email', autocomplete: 'username', autocapitalize: 'off', value: api.settings.email ?? '' })
+    const email = el('input', { id: 'login-email', type: 'email', placeholder: 'Email', autocomplete: 'username', autocapitalize: 'off', value: api.settings.email ?? '' })
     const password = secretInput('Password', 'current-password')
+    password.input.id = 'login-password'
     const submit = el('button', { type: 'submit', class: 'primary' }, 'Log in')
     const insecure = el('div', { class: 'warn', hidden: true }, 'Plain http:// — fine for testing on your Wi-Fi, use https:// in production.')
     const updateInsecure = (): void => { insecure.hidden = !api.checkServer(server.value).insecure }
@@ -101,15 +103,15 @@ function loginScreen (): void {
     updateInsecure()
 
     const form = el('form', { class: 'card' },
-        el('label', {}, 'Email'), email,
-        el('label', {}, 'Password'), password.wrap,
+        el('label', { for: email.id }, 'Email'), email,
+        el('label', { for: password.input.id }, 'Password'), password.wrap,
         err,
         submit,
         el('details', { class: 'server' },
-            el('summary', {}, 'Server settings'),
-            el('label', {}, 'Server address'), server,
+            el('summary', {}, el('span', {}, 'Server settings'), icon('chevronDown', 16)),
+            el('label', { for: server.id }, 'Server address'), server,
             insecure,
-            el('label', {}, 'API key'), apiKey.wrap,
+            el('label', { for: apiKey.input.id }, 'API key'), apiKey.wrap,
         ),
     )
     form.addEventListener('submit', e => {
@@ -139,16 +141,16 @@ function loginScreen (): void {
             }
         })
     })
-    show(el('main', { class: 'center' }, brand('Sign in to get your hosts'), form,
+    show(el('main', { class: 'center' }, authHeading('Sign in to Tabby', 'terminal'), form,
         el('p', { class: 'muted small' }, 'No account yet? Create one in the Tabby desktop app.')))
 }
 
 function totpScreen (sessionId: string, email: string): void {
     const err = errorBox()
-    const code = el('input', { inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, placeholder: '123456', class: 'code' })
+    const code = el('input', { id: 'verification-code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, placeholder: '123456', class: 'code' })
     const submit = el('button', { type: 'submit', class: 'primary' }, 'Verify')
     const form = el('form', { class: 'card' },
-        el('label', {}, 'Code from your authenticator app'), code, err, submit,
+        el('label', { for: code.id }, 'Code from your authenticator app'), code, err, submit,
         el('button', { type: 'button', class: 'link', onclick: loginScreen }, 'Back'),
     )
     form.addEventListener('submit', e => {
@@ -163,7 +165,7 @@ function totpScreen (sessionId: string, email: string): void {
             }
         })
     })
-    show(el('main', { class: 'center' }, brand('Two-factor authentication'), form))
+    show(el('main', { class: 'center' }, authHeading('Two-factor authentication', 'lock', email), form))
     code.focus()
 }
 
@@ -307,12 +309,13 @@ function unlockScreen (autoBiometric = true): void {
     forget()
     const err = errorBox()
     const pass = secretInput('Master passphrase', 'current-password')
+    pass.input.id = 'vault-passphrase'
     const progress = el('div', { class: 'progress', hidden: true }, el('div', { class: 'bar' }))
     const submit = el('button', { type: 'submit', class: 'primary' }, 'Unlock')
     const bio = el('button', { type: 'button', class: 'secondary bio', hidden: true }, icon(bioKind.icon, 20), `Unlock with ${bioKind.name}`)
     const form = el('form', { class: 'card' },
         bio,
-        el('label', {}, 'Master passphrase'), pass.wrap, progress, err, submit,
+        el('label', { for: pass.input.id }, 'Master passphrase'), pass.wrap, progress, err, submit,
         el('button', { type: 'button', class: 'link', onclick: () => void doLogout() }, 'Log out'),
     )
     const bioUnlock = async (): Promise<void> => {
@@ -375,7 +378,7 @@ function unlockScreen (autoBiometric = true): void {
         })
     })
     show(el('main', { class: 'center' },
-        brand(api.settings.email ?? ''),
+        authHeading('Unlock your vault', 'lock', api.settings.email ?? undefined),
         form,
         el('p', { class: 'muted small' }, 'Your passphrase never leaves this phone. Hosts, passwords and keys are decrypted here.'),
     ))
@@ -401,9 +404,17 @@ async function doLogout (): Promise<void> {
 
 // ---------- account ----------
 
+function sheetHeading (title: string, subtitle: string, avatar: HTMLElement, close: () => void): HTMLElement {
+    return el('div', { class: 'sheet-head' },
+        avatar,
+        el('div', { class: 'sheet-title' }, el('h3', {}, title), el('div', { class: 'muted small' }, subtitle)),
+        el('button', { type: 'button', class: 'icon sheet-close', 'aria-label': 'Close', onclick: close }, icon('x', 18)),
+    )
+}
+
 function accountSheet (): void {
     const close = (): void => overlay.remove()
-    const toggle = el('input', { type: 'checkbox', class: 'switch' })
+    const toggle = el('input', { type: 'checkbox', class: 'switch', 'aria-label': `${bioKind.Name} unlock` })
     const bioRow = el('div', { class: 'row', hidden: true },
         el('span', {}, icon(bioKind.icon, 16), ` ${bioKind.Name} unlock`), toggle)
     void Promise.all([biometricAvailable(), biometricEnabled()]).then(([available, on]) => {
@@ -420,16 +431,12 @@ function accountSheet (): void {
     })
     const row = (label: string, value: string): HTMLElement =>
         el('div', { class: 'row' }, el('span', { class: 'muted' }, label), el('span', { class: 'val mono' }, value))
-    const sheet = el('div', { class: 'sheet' },
-        el('div', { class: 'handle' }),
-        el('div', { class: 'sheet-head' },
-            el('div', { class: 'avatar big', style: 'background:linear-gradient(135deg,#10b981,#3b82f6)' }, (api.settings.email?.[0] ?? '?').toUpperCase()),
-            el('div', {}, el('h3', {}, 'Account'), el('div', { class: 'muted small' }, api.settings.email ?? '')),
-        ),
-        row('Server', api.settings.server),
-        bioRow,
+    const email = api.settings.email ?? ''
+    const avatar = el('span', { class: 'avatar big account-avatar', 'aria-hidden': 'true' }, (email[0] ?? '?').toUpperCase())
+    const sheet = el('div', { class: 'sheet', role: 'dialog', 'aria-label': 'Account' },
+        sheetHeading('Account', email, avatar, close),
+        el('div', { class: 'sheet-details' }, row('Server', api.settings.server), bioRow),
         el('button', { class: 'secondary danger-text', onclick: () => { close(); void doLogout() } }, 'Log out'),
-        el('button', { class: 'link', onclick: close }, 'Close'),
     )
     const overlay = el('div', { class: 'overlay', onclick: (e: Event) => { if (e.target === overlay) { close() } } }, sheet)
     document.body.append(overlay)
@@ -468,9 +475,28 @@ function address (h: Host): string {
     return `${h.user ? h.user + '@' : ''}${h.host}${h.port !== 22 ? ':' + h.port : ''}`
 }
 
+function homeHeader (title: string, addLabel: string, add: () => void, search: HTMLInputElement): HTMLElement {
+    const sessionCount = hasSessions()
+    return el('header', { class: 'home-header' },
+        el('div', { class: 'home-heading' },
+            el('div', { class: 'home-title' },
+                el('h2', {}, title),
+                el('button', { class: 'account-link muted small', onclick: accountSheet }, el('span', {}, api.settings.email || 'Account'), icon('chevronDown', 14)),
+            ),
+            el('div', { class: 'top-actions' },
+                sessionCount > 0 && el('button', { class: 'sessions', onclick: showTerminal, 'aria-label': `${sessionCount} active sessions` }, icon('terminal', 18), `${sessionCount}`),
+                refreshButton(),
+                el('button', { class: 'icon add-item', title: addLabel, 'aria-label': addLabel, onclick: add }, icon('plus', 20)),
+                el('button', { class: 'icon', title: 'Lock', 'aria-label': 'Lock', onclick: () => unlockScreen(false) }, icon('lock', 20)),
+            ),
+        ),
+        el('div', { class: 'home-search' }, icon('search', 18), search),
+    )
+}
+
 function hostsScreen (): void {
     const search = el('input', { type: 'search', placeholder: 'Search hosts', 'aria-label': 'Search hosts', autocapitalize: 'off', spellcheck: 'false' })
-    const list = el('main', { class: 'list hosts-list', 'aria-label': 'Hosts' })
+    const list = el('main', { class: 'list home-list', 'aria-label': 'Hosts' })
 
     const render = (): void => {
         const q = search.value.trim().toLowerCase()
@@ -509,25 +535,7 @@ function hostsScreen (): void {
     search.addEventListener('input', render)
     render()
 
-    show(
-        el('header', { class: 'top hosts-top' },
-            el('div', { class: 'hosts-heading' },
-                el('div', { class: 'hosts-title' },
-                    el('h2', {}, 'Hosts'),
-                    el('button', { class: 'account-link muted small', onclick: accountSheet }, el('span', {}, api.settings.email || 'Account'), icon('chevronDown', 14)),
-                ),
-                el('div', { class: 'top-actions' },
-                    hasSessions() > 0 && el('button', { class: 'sessions', onclick: showTerminal, 'aria-label': `${hasSessions()} active sessions` }, icon('terminal', 18), `${hasSessions()}`),
-                    refreshButton(),
-                    el('button', { class: 'icon add-host', title: 'New host', 'aria-label': 'New host', onclick: () => editScreen(null) }, icon('plus', 20)),
-                    el('button', { class: 'icon', title: 'Lock', 'aria-label': 'Lock', onclick: () => unlockScreen(false) }, icon('lock', 20)),
-                ),
-            ),
-            el('div', { class: 'hosts-search' }, icon('search', 18), search),
-        ),
-        list,
-        tabBar(),
-    )
+    show(homeHeader('Hosts', 'New host', () => editScreen(null), search), list, tabBar())
 }
 
 function refreshButton (): HTMLButtonElement {
@@ -595,18 +603,16 @@ function hostSheet (h: Host): void {
     const row = (label: string, value: string): HTMLElement =>
         el('div', { class: 'row' }, el('span', { class: 'muted' }, label), el('span', { class: 'val mono' }, value))
 
-    const sheet = el('div', { class: 'sheet' },
-        el('div', { class: 'handle' }),
-        el('div', { class: 'sheet-head' },
-            hostAvatar(h, true),
-            el('div', {}, el('h3', {}, h.name), el('div', { class: 'muted small' }, h.group || h.type.toUpperCase())),
+    const sheet = el('div', { class: 'sheet', role: 'dialog', 'aria-label': h.name },
+        sheetHeading(h.name, h.group || h.type.toUpperCase(), hostAvatar(h, true), close),
+        el('div', { class: 'sheet-details' },
+            row('Host', h.host),
+            row('Port', String(h.port)),
+            h.os && row('System', h.os.name),
+            h.user && row('User', h.user),
+            passwordRow(),
+            ...h.keys.map(k => keyRow(k.description)),
         ),
-        row('Host', h.host),
-        row('Port', String(h.port)),
-        h.os && row('System', h.os.name),
-        h.user && row('User', h.user),
-        passwordRow(),
-        ...h.keys.map(k => keyRow(k.description)),
         h.missingKeys > 0 && el('div', { class: 'warn' }, `${h.missingKeys} key file(s) exist only on a desktop. Open Tabby desktop with sync on to upload them.`),
         connectProblem(h) && el('div', { class: 'warn' }, connectProblem(h)!),
         suggestionBox(h, close),
@@ -614,7 +620,6 @@ function hostSheet (h: Host): void {
             el('button', { class: 'secondary', onclick: () => { close(); editScreen(h) } }, icon('pencil', 16), 'Edit'),
             el('button', { class: 'primary', disabled: !canConnect(h), onclick: () => { close(); void openSession(h) } }, icon('terminal', 16), 'Connect'),
         ),
-        el('button', { class: 'link', onclick: close }, 'Close'),
     )
     const overlay = el('div', { class: 'overlay', onclick: (e: Event) => { if (e.target === overlay) { close() } } }, sheet)
     document.body.append(overlay)
@@ -756,11 +761,43 @@ function editScreen (h: Host|null): void {
     const password = secretInput('No saved password', 'new-password')
     password.input.value = h?.password ?? ''
 
+    const NEW_GROUP = '__new__'
+    const newGroupOption = el('option', { value: NEW_GROUP }, '+ New group…')
     const group = el('select', {},
         el('option', { value: '' }, 'No group'),
         ...groups.map(g => el('option', { value: g.id }, g.name || 'Unnamed group')),
+        newGroupOption,
     )
     group.value = h?.groupId ?? ''
+    // A group created here is saved together with the host
+    const createdGroups = new Map<string, { id: string, name: string }>()
+    let previousGroup = group.value
+    group.addEventListener('change', async () => {
+        if (group.value !== NEW_GROUP) {
+            previousGroup = group.value
+            return
+        }
+        const result = await dialog({
+            title: 'New group',
+            fields: [{ name: 'name', label: 'Group name', placeholder: 'Production, Clients…' }],
+            ok: 'Create',
+        })
+        const name = result?.values.name?.trim()
+        if (!name) {
+            group.value = previousGroup
+            return
+        }
+        const existing = findGroupByName([...groups, ...createdGroups.values()], name)
+        if (existing) {
+            group.value = existing.id
+        } else {
+            const created = { id: crypto.randomUUID(), name }
+            createdGroups.set(created.id, created)
+            newGroupOption.before(el('option', { value: created.id }, name))
+            group.value = created.id
+        }
+        previousGroup = group.value
+    })
 
     // ---- SSH key: pick a file (OpenSSH, PEM or PuTTY .ppk) or paste ----
     let keyName: string|undefined
@@ -801,7 +838,6 @@ function editScreen (h: Host|null): void {
     const save = el('button', { type: 'submit', class: 'primary' }, h ? 'Save' : 'Add host')
     const close = (): void => overlay.remove()
     const form = el('form', { class: 'sheet edit' },
-        el('div', { class: 'handle' }),
         el('h3', {}, h ? 'Edit host' : 'New host'),
         ...field('Name', name),
         el('div', { class: 'two' },
@@ -854,7 +890,8 @@ function editScreen (h: Host|null): void {
             password: password.input.value,
             privateKey: keyText.value,
             keyName,
-            groupId: group.value,
+            groupId: group.value === NEW_GROUP ? previousGroup : group.value,
+            newGroup: createdGroups.get(group.value),
         }
         const problem = validateEdit(edit)
         setError(err, problem)
@@ -962,9 +999,14 @@ function keyFileSize (c: Credential): string {
     return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`
 }
 
+function credentialAvatar (c: Credential, large = false): HTMLElement {
+    const mark = c.keyFile ? 'key' : c.url ? 'globe' : c.email ? 'mail' : 'lock'
+    return el('span', { class: `avatar credential-avatar${large ? ' big' : ''}`, 'data-kind': mark }, icon(mark, large ? 24 : 20))
+}
+
 function passwordsScreen (): void {
-    const search = el('input', { type: 'search', placeholder: 'Search passwords', autocapitalize: 'off', spellcheck: 'false' })
-    const list = el('div', { class: 'list' })
+    const search = el('input', { type: 'search', placeholder: 'Search passwords', 'aria-label': 'Search passwords', autocapitalize: 'off', spellcheck: 'false' })
+    const list = el('main', { class: 'list home-list vault-list', 'aria-label': 'Passwords' })
 
     const render = (): void => {
         const terms = search.value.trim().toLowerCase().split(/\s+/).filter(x => x)
@@ -973,48 +1015,33 @@ function passwordsScreen (): void {
             return terms.every(t => text.includes(t))
         })
         const nodes: Node[] = shown.map(c => {
-            const copyPw = c.password ? el('button', { class: 'more', 'aria-label': 'Copy password' }, icon('copy', 18)) : null
-            copyPw?.addEventListener('click', e => {
-                e.stopPropagation()
-                void copyValue(c.password, 'Password', true)
-            })
-            return el('div', { class: 'host', role: 'button', tabindex: 0, onclick: () => credentialSheet(c) },
-                el('div', { class: 'avatar', style: `background:${colorFor(c.id)}` }, (c.name[0] ?? '?').toUpperCase()),
-                el('div', { class: 'info' },
-                    el('div', { class: 'name' }, c.name),
-                    el('div', { class: 'addr' }, c.username || c.email || siteOf(c.url)),
+            const detail = c.username || c.email || siteOf(c.url) || c.keyFileName
+            return el('div', { class: 'host' },
+                el('button', { class: 'host-open', onclick: () => credentialSheet(c) },
+                    credentialAvatar(c),
+                    el('span', { class: 'info' },
+                        el('span', { class: 'name' }, c.name),
+                        detail && el('span', { class: 'addr' }, detail),
+                    ),
                 ),
-                el('div', { class: 'badges' },
-                    c.keyFile && el('span', { class: 'badge', title: 'Key file saved' }, icon('key', 16)),
-                ),
-                copyPw,
+                c.password && el('button', { class: 'more', 'aria-label': `Copy password for ${c.name}`, onclick: () => void copyValue(c.password, 'Password', true) }, icon('copy', 18)),
             )
         })
         if (!shown.length) {
-            nodes.push(el('div', { class: 'empty' }, terms.length ? 'No passwords match your search' : 'No saved passwords yet. Tap + to add a login, email account or key file.'))
+            nodes.push(el('div', { class: 'empty' },
+                el('p', {}, terms.length ? 'No passwords match your search' : 'No saved passwords yet'),
+                terms.length ? el('button', { class: 'link', onclick: () => { search.value = ''; render(); search.focus() } }, 'Clear search')
+                    : el('button', { class: 'primary', onclick: () => credentialEditScreen(null) }, 'Add an entry'),
+            ))
+        } else {
+            nodes.unshift(el('div', { class: 'group', role: 'status' }, `${shown.length} ${shown.length === 1 ? 'entry' : 'entries'}`))
         }
         list.replaceChildren(...nodes)
     }
     search.addEventListener('input', render)
     render()
 
-    show(
-        el('header', { class: 'top' },
-            el('div', {},
-                el('h2', {}, 'Passwords'),
-                el('button', { class: 'account-link muted small', onclick: accountSheet }, el('span', {}, `${credentials.length} saved · ${api.settings.email ?? ''}`), icon('chevronDown', 14)),
-            ),
-            el('div', { class: 'top-actions' },
-                hasSessions() > 0 && el('button', { class: 'sessions', onclick: showTerminal }, icon('terminal', 18), `${hasSessions()}`),
-                refreshButton(),
-                el('button', { class: 'icon', title: 'New password', 'aria-label': 'New password', onclick: () => credentialEditScreen(null) }, icon('plus', 20)),
-                el('button', { class: 'icon', title: 'Lock', 'aria-label': 'Lock', onclick: () => unlockScreen(false) }, icon('lock', 20)),
-            ),
-        ),
-        el('div', { class: 'search' }, search),
-        list,
-        tabBar(),
-    )
+    show(homeHeader('Passwords', 'New password', () => credentialEditScreen(null), search), list, tabBar())
 }
 
 function credentialSheet (c: Credential): void {
@@ -1045,27 +1072,24 @@ function credentialSheet (c: Credential): void {
     const url = openableUrl(c.url)
     const keyText = c.keyFile ? keyFileText(c) : null
 
-    const sheet = el('div', { class: 'sheet' },
-        el('div', { class: 'handle' }),
-        el('div', { class: 'sheet-head' },
-            el('div', { class: 'avatar big', style: `background:${colorFor(c.id)}` }, (c.name[0] ?? '?').toUpperCase()),
-            el('div', {}, el('h3', {}, c.name), el('div', { class: 'muted small' }, siteOf(c.url) || 'Saved login')),
+    const sheet = el('div', { class: 'sheet', role: 'dialog', 'aria-label': c.name },
+        sheetHeading(c.name, siteOf(c.url) || c.keyFileName || 'Saved login', credentialAvatar(c, true), close),
+        el('div', { class: 'sheet-details' },
+            row('Username', c.username),
+            row('Email', c.email),
+            secretRow('Password', c.password),
+            c.url && el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Website'),
+                el('span', { class: 'val' }, url ? el('a', { href: url, target: '_blank', rel: 'noopener' }, siteOf(c.url)) : el('span', { class: 'mono' }, c.url), copyBtn(c.url, 'Website'))),
+            c.keyFile && el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Key file'),
+                el('span', { class: 'val' }, el('span', { class: 'key-icon' }, icon('key', 15)), `${c.keyFileName || 'Key file'} · ${keyFileSize(c)}`,
+                    keyText !== null && copyBtn(keyText, 'Key file', true))),
+            secretRow('Key passphrase', c.passphrase),
         ),
-        row('Username', c.username),
-        row('Email', c.email),
-        secretRow('Password', c.password),
-        c.url && el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Website'),
-            el('span', { class: 'val' }, url ? el('a', { href: url, target: '_blank', rel: 'noopener' }, siteOf(c.url)) : el('span', { class: 'mono' }, c.url), copyBtn(c.url, 'Website'))),
-        c.keyFile && el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Key file'),
-            el('span', { class: 'val' }, el('span', { class: 'key-icon' }, icon('key', 15)), `${c.keyFileName || 'Key file'} · ${keyFileSize(c)}`,
-                keyText !== null && copyBtn(keyText, 'Key file', true))),
-        secretRow('Key passphrase', c.passphrase),
         c.notes && el('div', { class: 'notes' }, c.notes),
         el('div', { class: 'actions' },
             el('button', { class: 'secondary', onclick: () => { close(); credentialEditScreen(c) } }, icon('pencil', 16), 'Edit'),
             c.password && el('button', { class: 'primary', onclick: () => void copyValue(c.password, 'Password', true) }, icon('copy', 16), 'Copy password'),
         ),
-        el('button', { class: 'link', onclick: close }, 'Close'),
     )
     const overlay = el('div', { class: 'overlay', onclick: (e: Event) => { if (e.target === overlay) { close() } } }, sheet)
     document.body.append(overlay)
@@ -1158,7 +1182,6 @@ function credentialEditScreen (c: Credential|null): void {
         }
     }
     const form = el('form', { class: 'sheet edit' },
-        el('div', { class: 'handle' }),
         el('h3', {}, c ? 'Edit password' : 'New password'),
         ...field('Name', name),
         ...field('Website or host', url),

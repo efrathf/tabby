@@ -575,6 +575,23 @@ export class ProfilesService {
     }
 
     /**
+    * Return the user group with this name (case-insensitive), creating it when
+    * there is none. Does not save the config.
+    */
+    async ensureProfileGroup (name: string): Promise<PartialProfileGroup<ProfileGroup>> {
+        const clean = name.trim()
+        if (!clean) {
+            throw new Error('The group name is empty')
+        }
+        const existing = this.config.store.groups.find(g => (g.name ?? '').trim().toLowerCase() === clean.toLowerCase())
+        if (existing) {
+            return existing
+        }
+        await this.newProfileGroup({ id: '', name: clean })
+        return this.config.store.groups.find(g => g.name === clean)!
+    }
+
+    /**
     * Write a ProfileGroup in config
     */
     async writeProfileGroup (group: PartialProfileGroup<ProfileGroup>): Promise<void> {

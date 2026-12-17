@@ -1,41 +1,27 @@
 import { Component, EventEmitter, NgZone, Output } from '@angular/core'
-import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
+import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap'
 import { TranslateService } from '@ngx-translate/core'
 import { PlatformService } from '../api/platform'
 import { NotificationsService } from '../services/notifications.service'
 import { Credential, CredentialsService, emptyCredential } from '../services/credentials.service'
 import { EditCredentialModalComponent } from './editCredentialModal.component'
+import { ViewCredentialModalComponent } from './viewCredentialModal.component'
 import { BaseComponent } from './base.component'
 
-const AVATAR_COLORS = ['#3b82f6', '#8b5cf6', '#ec4899', '#f97316', '#10b981', '#06b6d4', '#eab308', '#ef4444', '#6366f1', '#14b8a6']
 /** A copied password is wiped from the clipboard after this long, if it is still there. */
 const CLIPBOARD_CLEAR_MS = 30 * 1000
+let clipboardTimer: ReturnType<typeof setTimeout>|undefined = undefined
 
 type VaultState = 'none' | 'locked' | 'loading' | 'ready' | 'error'
+const CREDENTIAL_ICONS = { key: 'fa-key', website: 'fa-globe', email: 'fa-envelope', login: 'fa-lock' }
 
 interface CredentialEntry {
     credential: Credential
-    initials: string
-    color: string
+    kind: keyof typeof CREDENTIAL_ICONS
+    icon: string
     subtitle: string
     site: string
     searchText: string
-}
-
-function hashString (value: string): number {
-    let h = 0
-    for (let i = 0; i < value.length; i++) {
-        h = h * 31 + value.charCodeAt(i) >>> 0
-    }
-    return h
-}
-
-function initialsOf (name: string): string {
-    const words = name.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(x => x)
-    if (!words.length) {
-        return '?'
-    }
-    return (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase()
 }
 
 /** "https://mail.google.com/x" -> "mail.google.com"; anything else is shown as typed. */
@@ -72,7 +58,7 @@ export class PasswordVaultComponent extends BaseComponent {
     entries: CredentialEntry[] = []
     filtered: CredentialEntry[] = []
     query = ''
-    private clipboardTimer: any = null
+    private detailsModal: NgbModalRef|null = null
 
     constructor (
         private credentials: CredentialsService,
@@ -106,7 +92,7 @@ export class PasswordVaultComponent extends BaseComponent {
 
     ngOnDestroy (): void {
         super.ngOnDestroy()
-        clearTimeout(this.clipboardTimer)
+        this.detailsModal?.dismiss()
     }
 
     async reload (): Promise<void> {
@@ -153,13 +139,13 @@ export class PasswordVaultComponent extends BaseComponent {
     }
 
     private toEntry (c: Credential): CredentialEntry {
-        const site = siteOf(c.url)
+        const kind = c.keyFile ? 'key' : c.url ? 'website' : c.email ? 'email' : 'login'
         return {
             credential: c,
-            initials: initialsOf(c.name || site || '?'),
-            color: AVATAR_COLORS[hashString(c.id) % AVATAR_COLORS.length],
-            subtitle: c.username || c.email,
-            site,
+            kind,
+            icon: CREDENTIAL_ICONS[kind],
+            subtitle: c.username || c.email || c.keyFileName,
+            site: siteOf(c.url),
             searchText: [c.name, c.url, c.username, c.email, c.keyFileName, c.notes].join(' ').toLowerCase(),
         }
     }
@@ -178,12 +164,30 @@ export class PasswordVaultComponent extends BaseComponent {
 
     // ---- editing ----
 
+    async view (entry: CredentialEntry): Promise<void> {
+        if (this.detailsModal) {
+            return
+        }
+        const modal = this.ngbModal.open(ViewCredentialModalComponent, { scrollable: true, ariaLabelledBy: 'credential-details-title' })
+        this.detailsModal = modal
+        const details: ViewCredentialModalComponent = modal.componentInstance
+        details.credential = entry.credential
+        details.icon = entry.icon
+        details.copyValue = (value, label, sensitive) => this.copy(value, label, sensitive)
+        details.downloadKey = () => this.saveKeyFile(entry.credential)
+        const edit = (await modal.result.catch(() => false)) === true
+        this.detailsModal = null
+        if (edit) {
+            await this.edit(entry.credential)
+        }
+    }
+
     async add (): Promise<void> {
         await this.edit(emptyCredential())
     }
 
     async edit (credential: Credential): Promise<void> {
-        const modal = this.ngbModal.open(EditCredentialModalComponent, { size: 'lg' })
+        const modal = this.ngbModal.open(EditCredentialModalComponent, { size: 'lg', scrollable: true, ariaLabelledBy: 'credential-editor-title' })
         modal.componentInstance.credential = credential
         const result: Credential|null = await modal.result.catch(() => null)
         if (!result) {
@@ -229,9 +233,9 @@ export class PasswordVaultComponent extends BaseComponent {
         }
         const what = this.translate.instant(label)
         this.platform.setClipboard({ text: value })
-        clearTimeout(this.clipboardTimer)
+        clearTimeout(clipboardTimer)
         if (sensitive) {
-            this.clipboardTimer = setTimeout(() => {
+            clipboardTimer = setTimeout(() => {
                 if (this.platform.readClipboard() === value) {
                     this.platform.setClipboard({ text: '' })
                 }
@@ -282,6 +286,7 @@ export class PasswordVaultComponent extends BaseComponent {
             { type: 'normal', label: this.translate.instant('Open website'), enabled: this.canOpen(c), click: () => this.openUrl(c) },
             { type: 'normal', label: this.translate.instant('Save key file…'), enabled: !!c.keyFile, click: () => this.saveKeyFile(c) },
             { type: 'separator' },
+            { type: 'normal', label: this.translate.instant('View details'), click: () => this.view(entry) },
             { type: 'normal', label: this.translate.instant('Edit'), click: () => this.edit(c) },
             { type: 'normal', label: this.translate.instant('Delete'), click: () => this.remove(c) },
         ], event)

@@ -111,11 +111,17 @@
                     button.chip(
                         *ngFor='let g of groups',
                         [class.active]='activeGroup === g.id',
-                        (click)='selectGroup(g.id)'
+                        [class.empty-group]='!g.count',
+                        [title]='g.editable ? ("Right-click to rename or delete"|translate) : ""',
+                        (click)='selectGroup(g.id)',
+                        (contextmenu)='groupContextMenu(g, $event)'
                     )
                         i.far.fa-folder.me-1
                         span {{ g.name }}
                         span.count {{ g.count }}
+                    button.chip.new-group-chip((click)='newGroup()', [title]='"Create a group"|translate')
+                        i.fas.fa-plus.me-1
+                        span(translate) New group
 
                 button.btn.btn-sm.btn-link.text-muted.me-2(
                     *ngIf='builtinCount',

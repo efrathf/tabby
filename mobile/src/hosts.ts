@@ -179,6 +179,12 @@ export function setDetectedOs (items: Items, id: string, os: DetectedOs): Items 
     return { ...items, [`profile:${id}`]: { ...profile, detectedOs: { id: os.id, name: os.name } } }
 }
 
+/** The group with this name (case-insensitive), if any: picking a name twice must not make two groups. */
+export function findGroupByName (groups: { id: string, name: string }[], name: string): { id: string, name: string }|undefined {
+    const n = name.trim().toLowerCase()
+    return groups.find(g => g.name.trim().toLowerCase() === n)
+}
+
 export function groupsFromPayload (payload: Payload): { id: string, name: string }[] {
     return Object.entries(payload.items ?? {})
         .filter(([k]) => k.startsWith('group:'))
@@ -199,6 +205,8 @@ export interface HostEdit {
     keyName?: string
     /** Group id; '' = no group; undefined = unchanged */
     groupId?: string
+    /** A group created in this edit (groupId points at it); saved together with the host */
+    newGroup?: { id: string, name: string }
 }
 
 function slugify (s: string): string {
@@ -227,6 +235,9 @@ const FILE_PREFIX = 'vault://'
  */
 export function applyHostEdit (items: Items, id: string, edit: HostEdit, isNew = false): Items {
     const out: Items = { ...items }
+    if (edit.newGroup && !out[`group:${edit.newGroup.id}`]) {
+        out[`group:${edit.newGroup.id}`] = { id: edit.newGroup.id, name: edit.newGroup.name }
+    }
     const old = out[`profile:${id}`]
     if (!old) {
         throw new Error('This host was deleted on another device')

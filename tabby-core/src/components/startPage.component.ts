@@ -1,4 +1,4 @@
-import { Component, Injector } from '@angular/core'
+import { Component, Injector, NgZone } from '@angular/core'
 import { TranslateService } from '@ngx-translate/core'
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import deepClone from 'clone-deep'
@@ -9,6 +9,8 @@ import { AppService } from '../services/app.service'
 import { PlatformService } from '../api/platform'
 import { PartialProfile, Profile } from '../api/profileProvider'
 import { BaseComponent } from './base.component'
+import { PromptModalComponent } from './promptModal.component'
+import { MenuItemOptions } from '../api/menu'
 import { OS_ICONS, osIconForeground } from '../osIcons'
 import { SplitTabComponent } from './splitTab.component'
 import { BaseTabComponent } from './baseTab.component'
@@ -69,6 +71,8 @@ interface GroupChip {
     id: string
     name: string
     count: number
+    /** A group the user made (can be renamed or deleted), not Ungrouped / Built-in */
+    editable: boolean
 }
 
 const ALL = '__all__'
@@ -111,6 +115,7 @@ export class StartPageComponent extends BaseComponent {
         private ngbModal: NgbModal,
         private app: AppService,
         private injector: Injector,
+        private zone: NgZone,
         public homeBase: HomeBaseService,
     ) {
         super()
@@ -138,20 +143,23 @@ export class StartPageComponent extends BaseComponent {
         const recentIds = new Set(this.profiles.getRecentProfiles().map(p => p.id))
         this.recent = this.hosts.filter(h => recentIds.has(h.profile.id))
 
+        // Every group the user made is shown, even an empty one, so a new group
+        // appears right away; then Ungrouped and Built-in when they have hosts
         const counts = new Map<string, GroupChip>()
+        for (const g of this.config.store.groups ?? []) {
+            if (g.id) {
+                counts.set(g.id, { id: g.id, name: this.profiles.resolveProfileGroupName(g.id), count: 0, editable: true })
+            }
+        }
         for (const h of this.hosts) {
-            const chip = counts.get(h.groupId) ?? { id: h.groupId, name: h.groupName, count: 0 }
+            const chip = counts.get(h.groupId) ?? { id: h.groupId, name: h.groupName, count: 0, editable: false }
             chip.count++
             counts.set(h.groupId, chip)
         }
-        this.groups = [...counts.values()].sort((a, b) => {
-            // ungrouped first, built-in last
-            const rank = (g: GroupChip) => g.id === '' ? 0 : g.id === 'built-in' ? 2 : 1
-            return rank(a) - rank(b) || a.name.localeCompare(b.name)
-        })
-        if (this.groups.length <= 1) {
-            this.groups = []
-        }
+        const userGroups = [...counts.values()].filter(g => g.editable).sort((a, b) => a.name.localeCompare(b.name))
+        const others = ['', 'built-in'].map(id => counts.get(id)).filter((g): g is GroupChip => !!g)
+        // "Ungrouped" alone is not worth a chip
+        this.groups = userGroups.length || others.length > 1 ? [...userGroups, ...others] : []
         if (![ALL, RECENT].includes(this.activeGroup) && !counts.has(this.activeGroup)) {
             this.activeGroup = ALL
         }
@@ -406,6 +414,118 @@ export class StartPageComponent extends BaseComponent {
         return result
     }
 
+    // ---- groups ----
+
+    private async askGroupName(title: string, value = ''): Promise<string | null> {
+        const modal = this.ngbModal.open(PromptModalComponent)
+        modal.componentInstance.prompt = title
+        modal.componentInstance.value = value
+        const result = await modal.result.catch(() => null)
+        const name = (result?.value ?? '').trim()
+        return name || null
+    }
+
+    /** Asks for a name; reuses a group that already has it. Returns the group id. */
+    async newGroup(select = true): Promise<string | null> {
+        const name = await this.askGroupName(this.translate.instant('New group name'))
+        if (!name) {
+            return null
+        }
+        const group = await this.profiles.ensureProfileGroup(name)
+        await this.config.save()
+        if (select) {
+            this.zone.run(() => this.selectGroup(group.id))
+        }
+        return group.id
+    }
+
+    async renameGroup(chip: GroupChip): Promise<void> {
+        const name = await this.askGroupName(this.translate.instant('Rename group'), chip.name)
+        if (!name || name === chip.name) {
+            return
+        }
+        await this.profiles.writeProfileGroup({ id: chip.id, name })
+        await this.config.save()
+    }
+
+    async deleteGroup(chip: GroupChip): Promise<void> {
+        const answer = await this.platform.showMessageBox({
+            type: 'warning',
+            message: this.translate.instant('Delete group "{name}"?', { name: chip.name }),
+            detail: chip.count
+                ? this.translate.instant('Its {n} host(s) are kept and moved to Ungrouped.', { n: chip.count })
+                : this.translate.instant('The group is empty.'),
+            buttons: [this.translate.instant('Delete'), this.translate.instant('Cancel')],
+            defaultId: 1,
+            cancelId: 1,
+        })
+        if (answer.response !== 0) {
+            return
+        }
+        await this.profiles.deleteProfileGroup({ id: chip.id, name: chip.name })
+        await this.config.save()
+        this.zone.run(() => {
+            if (this.activeGroup === chip.id) {
+                this.selectGroup(ALL)
+            }
+        })
+    }
+
+    groupContextMenu(chip: GroupChip, event: MouseEvent): void {
+        if (!chip.editable) {
+            return
+        }
+        event.preventDefault()
+        this.platform.popupContextMenu([
+            { type: 'normal', label: this.translate.instant('Rename group…'), click: () => this.zone.run(() => this.renameGroup(chip)) },
+            { type: 'normal', label: this.translate.instant('Delete group…'), click: () => this.zone.run(() => this.deleteGroup(chip)) },
+        ], event)
+    }
+
+    /** groupId '' = Ungrouped */
+    async moveToGroup(host: HostEntry, groupId: string): Promise<void> {
+        const stored = this.config.store.profiles.find(p => p.id === host.profile.id)
+        if (!stored || (stored.group ?? '') === groupId) {
+            return
+        }
+        if (groupId) {
+            stored.group = groupId
+        } else {
+            delete stored.group
+        }
+        await this.config.save()
+    }
+
+    private moveToGroupMenu(host: HostEntry): MenuItemOptions[] {
+        const current = host.groupId
+        const userGroups = this.groups.filter(g => g.editable)
+        return [
+            {
+                type: 'radio',
+                label: this.translate.instant('Ungrouped'),
+                checked: current === '',
+                click: () => this.zone.run(() => this.moveToGroup(host, '')),
+            },
+            ...userGroups.map(g => ({
+                type: 'radio' as const,
+                label: g.name,
+                checked: current === g.id,
+                click: () => this.zone.run(() => this.moveToGroup(host, g.id)),
+            })),
+            { type: 'separator' },
+            {
+                type: 'normal',
+                label: this.translate.instant('New group…'),
+                click: () => this.zone.run(async () => {
+                    const id = await this.newGroup(false)
+                    if (id) {
+                        await this.moveToGroup(host, id)
+                    }
+                }),
+            },
+        ]
+    }
+
     contextMenu(host: HostEntry, event: MouseEvent): void {
         event.preventDefault()
         this.platform.popupContextMenu([
@@ -424,6 +544,12 @@ export class StartPageComponent extends BaseComponent {
                 label: this.translate.instant('Edit profile'),
                 click: () => this.edit(host),
                 enabled: this.canEdit(host),
+            },
+            {
+                type: 'submenu',
+                label: this.translate.instant('Move to group'),
+                enabled: this.canEdit(host),
+                submenu: this.canEdit(host) ? this.moveToGroupMenu(host) : [],
             },
             {
                 type: 'normal',

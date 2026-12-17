@@ -20,16 +20,39 @@
 
             .mb-3(*ngIf='defaultsMode === "disabled"')
                 label(translate) Group
-                input.form-control(
-                    type='text',
-                    alwaysVisibleTypeahead,
-                    placeholder='Ungrouped',
-                    [(ngModel)]='profileGroup',
-                    [ngbTypeahead]='groupTypeahead',
-                    [inputFormatter]="groupFormatter",
-			        [resultFormatter]="groupFormatter",
-			        [editable]="false"
-                )
+                .group-picker(ngbDropdown, #groupDrop='ngbDropdown', container='body', (openChange)='onGroupPickerOpen($event)')
+                    button.form-control.group-toggle(type='button', ngbDropdownToggle)
+                        i.far.fa-folder.me-2
+                        span.group-name([class.text-muted]='!profileGroup') {{ profileGroup?.name || ('Ungrouped'|translate) }}
+                        i.fas.fa-chevron-down.ms-auto
+                    .dropdown-menu.group-menu(ngbDropdownMenu)
+                        .group-search
+                            input.form-control.form-control-sm(
+                                #groupSearch,
+                                type='text',
+                                [(ngModel)]='groupQuery',
+                                [placeholder]='"Search or type a new group name"|translate',
+                                (keydown.enter)='$event.preventDefault(); onGroupEnter(); groupDrop.close()',
+                                (keydown.escape)='groupDrop.close()'
+                            )
+                        .group-options
+                            button.dropdown-item(type='button', *ngIf='!groupQuery.trim()', (click)='selectGroup(null); groupDrop.close()')
+                                i.fas.fa-check.fa-fw.me-2([style.visibility]='profileGroup ? "hidden" : "visible"')
+                                span.text-muted(translate) Ungrouped
+                            button.dropdown-item(
+                                type='button',
+                                *ngFor='let g of filteredGroups',
+                                (click)='selectGroup(g); groupDrop.close()'
+                            )
+                                i.fas.fa-check.fa-fw.me-2([style.visibility]='profileGroup?.id === g.id ? "visible" : "hidden"')
+                                span {{ g.name }}
+                            .dropdown-item-text.small.text-muted(*ngIf='groupQuery.trim() && !filteredGroups.length && !canCreateGroup', translate) No matching group
+                        ng-container(*ngIf='canCreateGroup')
+                            .dropdown-divider
+                            button.dropdown-item.create-group(type='button', (click)='createGroup(); groupDrop.close()')
+                                i.fas.fa-plus.fa-fw.me-2
+                                span {{ 'New group "{name}"'|translate:{ name: groupQuery.trim() } }}
+                        .dropdown-item-text.small.text-muted(*ngIf='!groupQuery.trim()', translate) Type a name above to create a new group
 
             .mb-3(*ngIf='defaultsMode === "disabled"')
                 label(translate) Icon

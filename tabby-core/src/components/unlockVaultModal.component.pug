@@ -1,36 +1,42 @@
-.modal-body
-    .d-flex.align-items-center.mb-3
-        h3.m-0(translate) Vault is locked
-        .ms-auto(ngbDropdown, placement='bottom-right')
-            button.btn.btn-link(ngbDropdownToggle, (click)='$event.stopPropagation()')
-                span(
-                    *ngIf='rememberFor',
-                    translate='Remember for {time} while Tabby is open',
-                    [translateParams]='{time: getRememberForDisplay(rememberFor)}'
-                )
-                span(*ngIf='!rememberFor', translate) Do not remember
-            div(ngbDropdownMenu)
-                button.dropdown-item(
-                    (click)='rememberFor = 0',
-                    translate
-                ) Do not remember
-                button.dropdown-item(
-                    *ngFor='let x of rememberOptions',
-                    (click)='rememberFor = x',
-                ) {{getRememberForDisplay(x)}}
+.modal-header.credential-modal-header
+    span.credential-modal-mark(aria-hidden='true')
+        i.fas.fa-lock
+    h4#vault-unlock-title.m-0.me-auto(translate) Vault is locked
 
-    .text-muted.small.mb-3(translate)
-        | The master passphrase is kept in memory only. Closing Tabby requires unlocking the vault again.
-
-    .input-group
-        input.form-control.form-control-lg(
+.modal-body.credential-modal-body
+    .editor-section
+        label.form-label(for='vault-unlock-passphrase', translate) Master passphrase
+        input#vault-unlock-passphrase.form-control(
             type='password',
+            autocomplete='current-password',
             autofocus,
             [(ngModel)]='passphrase',
-            #input,
-            placeholder='Master passphrase',
-            (keyup.enter)='passphrase && ok()',
-            (keyup.esc)='cancel()',
+            '#input'='',
+            (keyup.enter)='passphrase ? ok() : null',
+            (keyup.esc)='cancel()'
         )
-        button.btn.btn-secondary((click)='ok()', *ngIf='passphrase')
-            i.fas.fa-check
+
+        .unlock-options
+            div(ngbDropdown='', placement='bottom-right')
+                button.btn.btn-secondary(type='button', ngbDropdownToggle='', (click)='$event.stopPropagation()')
+                    span(
+                        *ngIf='rememberFor',
+                        translate='Remember for {time} while Tabby is open',
+                        [translateParams]='{time: getRememberForDisplay(rememberFor)}'
+                    )
+                    span(*ngIf='!rememberFor', translate) Do not remember
+                div(ngbDropdownMenu='')
+                    button.dropdown-item(type='button', (click)='rememberFor = 0', translate) Do not remember
+                    button.dropdown-item(
+                        type='button',
+                        *ngFor='let x of rememberOptions',
+                        (click)='rememberFor = x'
+                    ) {{ getRememberForDisplay(x) }}
+
+            .text-muted.small(translate) The master passphrase is kept in memory only. Closing Tabby requires unlocking the vault again.
+
+.modal-footer.credential-modal-footer
+    button.btn.btn-secondary(type='button', (click)='cancel()', translate) Cancel
+    button.btn.btn-primary(type='button', (click)='ok()', [disabled]='!passphrase')
+        i.fas.fa-unlock.me-2
+        span(translate) Unlock

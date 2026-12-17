@@ -312,6 +312,20 @@ nav {
     }
 }
 
+.chip.empty-group:not(.active) {
+    opacity: .7;
+}
+
+.chip.new-group-chip {
+    border-style: dashed;
+    opacity: .75;
+
+    &:hover {
+        opacity: 1;
+        border-color: color-mix(in srgb, var(--home-accent, #3b82f6) 50%, transparent);
+    }
+}
+
 .layout-toggle .btn.active {
     background: rgba(127, 127, 127, .35);
 }

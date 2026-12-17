@@ -10,6 +10,7 @@ const MAX_KEY_FILE_BYTES = 256 * 1024
 /** @hidden */
 @Component({
     templateUrl: './editCredentialModal.component.pug',
+    styleUrls: ['./credentialModal.component.scss'],
 })
 export class EditCredentialModalComponent {
     @Input() credential: Credential = emptyCredential()

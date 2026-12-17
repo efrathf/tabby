@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types */
 import { Observable, OperatorFunction, debounceTime, map, distinctUntilChanged } from 'rxjs'
-import { Component, Input, ViewChild, ViewContainerRef, ComponentFactoryResolver, Injector } from '@angular/core'
+import { Component, ElementRef, Input, ViewChild, ViewContainerRef, ComponentFactoryResolver, Injector } from '@angular/core'
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
 import { PartialProfileGroup, Profile, ProfileProvider, ProfileSettingsComponent, ProfilesService, TAB_COLORS, ProfileGroup, ConnectableProfileProvider, FullyDefined, ConfigProxy } from 'tabby-core'
 
@@ -22,8 +22,13 @@ export class EditProfileModalComponent<P extends Profile, PP extends ProfileProv
     @Input() settingsComponent: new () => ProfileSettingsComponent<P, PP>
     @Input() defaultsMode: 'enabled'|'group'|'disabled' = 'disabled'
     @Input() profileGroup: PartialProfileGroup<ProfileGroup> | undefined
-    groups: PartialProfileGroup<ProfileGroup>[]
+    groups: PartialProfileGroup<ProfileGroup>[] = []
     @ViewChild('placeholder', { read: ViewContainerRef }) placeholder: ViewContainerRef
+
+    @ViewChild('groupSearch') groupSearch?: ElementRef<HTMLInputElement>
+    groupQuery = ''
+    /** Created in this editor; added to the config only when the host is saved */
+    private pendingGroup: PartialProfileGroup<ProfileGroup> | null = null
 
     iconBrowserOpen = false
     iconBrowserSearch = ''
@@ -77,14 +82,57 @@ export class EditProfileModalComponent<P extends Profile, PP extends ProfileProv
         }
     }
 
-    groupTypeahead: OperatorFunction<string, readonly PartialProfileGroup<ProfileGroup>[]> = (text$: Observable<string>) =>
-        text$.pipe(
-            debounceTime(200),
-            distinctUntilChanged(),
-            map(q => this.groups.filter(g => !q || g.name.toLowerCase().includes(q.toLowerCase()))),
-        )
+    // ---- group picker: choose a group, or type a new name to create one ----
 
-    groupFormatter = (g: PartialProfileGroup<ProfileGroup>) => g.name
+    get filteredGroups (): PartialProfileGroup<ProfileGroup>[] {
+        const q = this.groupQuery.trim().toLowerCase()
+        return this.groups
+            .filter(g => !q || g.name.toLowerCase().includes(q))
+            .sort((a, b) => a.name.localeCompare(b.name))
+    }
+
+    get canCreateGroup (): boolean {
+        const q = this.groupQuery.trim().toLowerCase()
+        return !!q && !this.groups.some(g => g.name.trim().toLowerCase() === q)
+    }
+
+    onGroupPickerOpen (open: boolean) {
+        this.groupQuery = ''
+        if (open) {
+            setTimeout(() => this.groupSearch?.nativeElement.focus())
+        }
+    }
+
+    selectGroup (group: PartialProfileGroup<ProfileGroup> | null) {
+        this.profileGroup = group ?? undefined
+        this.groupQuery = ''
+    }
+
+    createGroup () {
+        const name = this.groupQuery.trim()
+        if (!name) {
+            return
+        }
+        const existing = this.groups.find(g => g.name.trim().toLowerCase() === name.toLowerCase())
+        if (existing) {
+            this.selectGroup(existing)
+            return
+        }
+        // Only one new group per editor session: replace an earlier unsaved one
+        const group: PartialProfileGroup<ProfileGroup> = { id: crypto.randomUUID(), name }
+        this.groups = [...this.groups.filter(g => g !== this.pendingGroup), group]
+        this.pendingGroup = group
+        this.selectGroup(group)
+    }
+
+    /** Enter: create the typed group, or pick the only/first match. */
+    onGroupEnter () {
+        if (this.canCreateGroup) {
+            this.createGroup()
+        } else if (this.filteredGroups.length) {
+            this.selectGroup(this.filteredGroups[0])
+        }
+    }
 
     iconSearch: OperatorFunction<string, string[]> = (text$: Observable<string>) =>
         text$.pipe(
@@ -112,6 +160,9 @@ export class EditProfileModalComponent<P extends Profile, PP extends ProfileProv
         if (!this.profileGroup) {
             this.profile.group = ''
         } else {
+            if (this.pendingGroup && this.profileGroup.id === this.pendingGroup.id) {
+                this.profilesService.newProfileGroup({ id: this.pendingGroup.id, name: this.pendingGroup.name }, { genId: false })
+            }
             this.profile.group = this.profileGroup.id
         }
 

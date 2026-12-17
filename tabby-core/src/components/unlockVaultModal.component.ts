@@ -4,6 +4,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
 /** @hidden */
 @Component({
     templateUrl: './unlockVaultModal.component.pug',
+    styleUrls: ['./credentialModal.component.scss'],
 })
 export class UnlockVaultModalComponent {
     passphrase: string

@@ -190,7 +190,7 @@ export class VaultService {
 
     async getPassphrase (): Promise<string> {
         if (!_rememberedPassphrase) {
-            const modal = this.ngbModal.open(UnlockVaultModalComponent)
+            const modal = this.ngbModal.open(UnlockVaultModalComponent, { ariaLabelledBy: 'vault-unlock-title' })
             const result = await modal.result.catch(() => null)
             if (!result?.passphrase) {
                 throw new Error('Vault unlock cancelled')
