@@ -424,3 +424,45 @@ input.switch::after {
 }
 input.switch:checked { background: var(--primary); }
 input.switch:checked::after { transform: translateX(18px); }
+
+/* ---------- home tabs ---------- */
+
+.list { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+.tabbar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 3;
+    display: flex;
+    padding: 6px 12px calc(6px + env(safe-area-inset-bottom));
+    background: rgba(15, 17, 23, .96);
+    border-top: 1px solid var(--line);
+    backdrop-filter: blur(10px);
+}
+.tabbar .tab {
+    flex: 1;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    margin: 0; padding: 6px 0;
+    border: 0; background: none;
+    color: var(--muted);
+    font-size: 11.5px; font-weight: 600;
+}
+.tabbar .tab.active { color: var(--primary); }
+
+/* ---------- passwords ---------- */
+
+.sheet .notes {
+    margin-top: 10px; padding: 10px 12px;
+    border-radius: 10px; background: rgba(127, 127, 127, .1);
+    white-space: pre-wrap; word-break: break-word;
+    font-size: 14px; color: var(--muted);
+}
+.sheet .row .val a { color: var(--primary); text-decoration: none; }
+.sheet.edit .stack { display: flex; flex-direction: column; gap: 6px; }
+.sheet.edit .stack[hidden] { display: none; }
+textarea.notes-input {
+    width: 100%;
+    font-size: 15px;
+    padding: 10px 12px;
+    color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 10px;
+    outline: none; resize: vertical;
+}
+textarea.notes-input:focus { border-color: var(--primary); }

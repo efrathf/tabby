@@ -6,6 +6,8 @@ import { addHost, applyHostEdit, deleteHost, groupsFromPayload, Host, HostEdit, 
 import { dialog, toast } from './dialog.ts'
 import { icon, IconName, setEye } from './icons.ts'
 import { App } from '@capacitor/app'
+import { Clipboard } from '@capacitor/clipboard'
+import { Credential, credentialsFromPayload, deleteCredential, emptyCredential, generatePassword, openableUrl, saveCredential, siteOf, validateCredential } from './credentials.ts'
 import { closeAllSessions, hasSessions, hideTerminal, initTerminal, isTerminalVisible, openSession, showTerminal } from './terminal.ts'
 
 // ---------- tiny DOM helper (textContent only: vault data is never parsed as HTML) ----------
@@ -170,10 +172,15 @@ function totpScreen (sessionId: string, email: string): void {
 let hosts: Host[] = []
 let vaultKey: VaultKey|null = null
 let groups: { id: string, name: string }[] = []
+let credentials: Credential[] = []
+
+type HomeView = 'hosts' | 'passwords'
+let view: HomeView = localStorage.mobileHomeView === 'passwords' ? 'passwords' : 'hosts'
 
 function forget (): void {
     closeAllSessions()
     hosts = []
+    credentials = []
     vaultKey?.key.fill(0)
     vaultKey = null
     document.querySelectorAll('.overlay').forEach(o => o.remove())
@@ -312,7 +319,7 @@ function unlockScreen (autoBiometric = true): void {
         bio.disabled = true
         try {
             await unlockWithBiometric()
-            hostsScreen()
+            home()
         } catch (e: any) {
             const code = secureErrorCode(e)
             if (code === 'BIOMETRIC_CANCELLED') {
@@ -358,7 +365,7 @@ function unlockScreen (autoBiometric = true): void {
                 applyPayload(payload)
                 vaultKey = { key, salt: vault.salt, params: checkKdfParams(vault.kdf_params) }
                 pass.input.value = ''
-                hostsScreen()
+                home()
                 void offerBiometric()
             } catch (e: any) {
                 progress.hidden = true
@@ -497,6 +504,7 @@ function hostsScreen (): void {
         ),
         el('div', { class: 'search' }, search),
         list,
+        tabBar(),
     )
 }
 
@@ -507,7 +515,7 @@ function refreshButton (): HTMLButtonElement {
         b.disabled = true
         refreshVault()
             .then(() => {
-                hostsScreen()
+                home()
                 toast('Up to date')
             })
             .catch(e => {
@@ -683,6 +691,7 @@ async function saveEdit (id: string, edit: HostEdit): Promise<void> {
 function applyPayload (payload: Payload): void {
     hosts = hostsFromPayload(payload)
     groups = groupsFromPayload(payload)
+    credentials = credentialsFromPayload(payload)
 }
 
 /** Pull the latest hosts from sync (button, and when the app comes back). */
@@ -860,12 +869,340 @@ function editScreen (h: Host|null): void {
     }
 }
 
+// ---------- home tabs ----------
+
+function home (): void {
+    if (view === 'passwords') {
+        passwordsScreen()
+    } else {
+        hostsScreen()
+    }
+}
+
+function setView (v: HomeView): void {
+    view = v
+    localStorage.mobileHomeView = v
+    home()
+}
+
+function tabBar (): HTMLElement {
+    const tab = (v: HomeView, label: string, name: IconName): HTMLElement =>
+        el('button', { class: `tab${view === v ? ' active' : ''}`, onclick: () => { if (view !== v) { setView(v) } } }, icon(name, 20), el('span', {}, label))
+    return el('nav', { class: 'tabbar' },
+        tab('hosts', 'Hosts', 'terminal'),
+        tab('passwords', 'Passwords', 'key'),
+    )
+}
+
+// ---------- passwords ----------
+
+const CLIPBOARD_CLEAR_MS = 30 * 1000
+let clipboardTimer = 0
+
+/** Copies; a sensitive value is wiped after 30 s if it is still on the clipboard. */
+async function copyValue (value: string, label: string, sensitive = false): Promise<void> {
+    if (!value) {
+        return
+    }
+    try {
+        await Clipboard.write({ string: value })
+    } catch {
+        toast('Could not copy')
+        return
+    }
+    window.clearTimeout(clipboardTimer)
+    if (sensitive) {
+        clipboardTimer = window.setTimeout(() => {
+            void Clipboard.read().then(clip => {
+                if (clip.value === value) {
+                    return Clipboard.write({ string: '' })
+                }
+            }).catch(() => null)
+        }, CLIPBOARD_CLEAR_MS)
+        toast(`${label} copied · clears in 30 s`)
+    } else {
+        toast(`${label} copied`)
+    }
+}
+
+/** Key file as text when it is text (PEM, OpenSSH, .ppk), otherwise null. */
+function keyFileText (c: Credential): string|null {
+    try {
+        return new TextDecoder('utf-8', { fatal: true }).decode(fromBase64(c.keyFile))
+    } catch {
+        return null
+    }
+}
+
+function keyFileSize (c: Credential): string {
+    const bytes = Math.floor(c.keyFile.length * 3 / 4)
+    return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`
+}
+
+function passwordsScreen (): void {
+    const search = el('input', { type: 'search', placeholder: 'Search passwords', autocapitalize: 'off', spellcheck: 'false' })
+    const list = el('div', { class: 'list' })
+
+    const render = (): void => {
+        const terms = search.value.trim().toLowerCase().split(/\s+/).filter(x => x)
+        const shown = credentials.filter(c => {
+            const text = [c.name, c.url, c.username, c.email, c.keyFileName, c.notes].join(' ').toLowerCase()
+            return terms.every(t => text.includes(t))
+        })
+        const nodes: Node[] = shown.map(c => {
+            const copyPw = c.password && el('button', { class: 'more', 'aria-label': 'Copy password' }, icon('copy', 18))
+            copyPw && copyPw.addEventListener('click', e => {
+                e.stopPropagation()
+                void copyValue(c.password, 'Password', true)
+            })
+            return el('div', { class: 'host', role: 'button', tabindex: 0, onclick: () => credentialSheet(c) },
+                el('div', { class: 'avatar', style: `background:${colorFor(c.id)}` }, (c.name[0] ?? '?').toUpperCase()),
+                el('div', { class: 'info' },
+                    el('div', { class: 'name' }, c.name),
+                    el('div', { class: 'addr' }, c.username || c.email || siteOf(c.url)),
+                ),
+                el('div', { class: 'badges' },
+                    c.keyFile && el('span', { class: 'badge', title: 'Key file saved' }, icon('key', 16)),
+                ),
+                copyPw,
+            )
+        })
+        if (!shown.length) {
+            nodes.push(el('div', { class: 'empty' }, terms.length ? 'No passwords match your search' : 'No saved passwords yet. Tap + to add a login, email account or key file.'))
+        }
+        list.replaceChildren(...nodes)
+    }
+    search.addEventListener('input', render)
+    render()
+
+    show(
+        el('header', { class: 'top' },
+            el('div', {},
+                el('h2', {}, 'Passwords'),
+                el('button', { class: 'account-link muted small', onclick: accountSheet }, el('span', {}, `${credentials.length} saved · ${api.settings.email ?? ''}`), icon('chevronDown', 14)),
+            ),
+            el('div', { class: 'top-actions' },
+                hasSessions() > 0 && el('button', { class: 'sessions', onclick: showTerminal }, icon('terminal', 18), `${hasSessions()}`),
+                refreshButton(),
+                el('button', { class: 'icon', title: 'New password', 'aria-label': 'New password', onclick: () => credentialEditScreen(null) }, icon('plus', 20)),
+                el('button', { class: 'icon', title: 'Lock', 'aria-label': 'Lock', onclick: () => unlockScreen(false) }, icon('lock', 20)),
+            ),
+        ),
+        el('div', { class: 'search' }, search),
+        list,
+        tabBar(),
+    )
+}
+
+function credentialSheet (c: Credential): void {
+    const close = (): void => overlay.remove()
+    const copyBtn = (value: string, label: string, sensitive = false): HTMLElement => {
+        const b = el('button', { class: 'eye inline', 'aria-label': `Copy ${label.toLowerCase()}` }, icon('copy', 16))
+        b.addEventListener('click', () => void copyValue(value, label, sensitive))
+        return b
+    }
+    const row = (label: string, value: string): HTMLElement|null => value
+        ? el('div', { class: 'row' }, el('span', { class: 'muted' }, label), el('span', { class: 'val' }, el('span', { class: 'mono' }, value), copyBtn(value, label)))
+        : null
+    const secretRow = (label: string, value: string): HTMLElement|null => {
+        if (!value) {
+            return null
+        }
+        const text = el('span', { class: 'mono' }, '••••••••')
+        let visible = false
+        const eye = el('button', { class: 'eye inline' })
+        setEye(eye, false, 16)
+        eye.addEventListener('click', () => {
+            visible = !visible
+            text.textContent = visible ? value : '••••••••'
+            setEye(eye, visible, 16)
+        })
+        return el('div', { class: 'row' }, el('span', { class: 'muted' }, label), el('span', { class: 'val' }, text, eye, copyBtn(value, label, true)))
+    }
+    const url = openableUrl(c.url)
+    const keyText = c.keyFile ? keyFileText(c) : null
+
+    const sheet = el('div', { class: 'sheet' },
+        el('div', { class: 'handle' }),
+        el('div', { class: 'sheet-head' },
+            el('div', { class: 'avatar big', style: `background:${colorFor(c.id)}` }, (c.name[0] ?? '?').toUpperCase()),
+            el('div', {}, el('h3', {}, c.name), el('div', { class: 'muted small' }, siteOf(c.url) || 'Saved login')),
+        ),
+        row('Username', c.username),
+        row('Email', c.email),
+        secretRow('Password', c.password),
+        c.url && el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Website'),
+            el('span', { class: 'val' }, url ? el('a', { href: url, target: '_blank', rel: 'noopener' }, siteOf(c.url)) : el('span', { class: 'mono' }, c.url), copyBtn(c.url, 'Website'))),
+        c.keyFile && el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Key file'),
+            el('span', { class: 'val' }, el('span', { class: 'key-icon' }, icon('key', 15)), `${c.keyFileName || 'Key file'} · ${keyFileSize(c)}`,
+                keyText !== null && copyBtn(keyText, 'Key file', true))),
+        secretRow('Key passphrase', c.passphrase),
+        c.notes && el('div', { class: 'notes' }, c.notes),
+        el('div', { class: 'actions' },
+            el('button', { class: 'secondary', onclick: () => { close(); credentialEditScreen(c) } }, icon('pencil', 16), 'Edit'),
+            c.password && el('button', { class: 'primary', onclick: () => void copyValue(c.password, 'Password', true) }, icon('copy', 16), 'Copy password'),
+        ),
+        el('button', { class: 'link', onclick: close }, 'Close'),
+    )
+    const overlay = el('div', { class: 'overlay', onclick: (e: Event) => { if (e.target === overlay) { close() } } }, sheet)
+    document.body.append(overlay)
+}
+
+const MAX_CREDENTIAL_FILE = 256 * 1024
+
+/** c = null: add a new entry. */
+function credentialEditScreen (c: Credential|null): void {
+    const current: Credential = { ...emptyCredential(), ...c }
+    const err = errorBox()
+    const input = (value: string, attrs: Record<string, any> = {}): HTMLInputElement =>
+        el('input', { value, autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', ...attrs })
+    const name = input(current.name, { autocapitalize: 'sentences', placeholder: 'Gmail – work, Prod DB…' })
+    const url = input(current.url, { inputmode: 'url', placeholder: 'https://example.com' })
+    const username = input(current.username, { placeholder: 'Account name' })
+    const email = input(current.email, { type: 'email', placeholder: 'name@example.com' })
+    const password = secretInput('Password', 'new-password')
+    password.input.value = current.password
+    const generate = el('button', { type: 'button', class: 'link small' }, 'Generate')
+    generate.addEventListener('click', () => {
+        password.input.value = generatePassword()
+        if (password.input.type === 'password') {
+            password.wrap.querySelector<HTMLButtonElement>('.eye')?.click()
+        }
+    })
+    const passphrase = secretInput('Leave empty if the key has none', 'off')
+    passphrase.input.value = current.passphrase
+    const notes = el('textarea', { class: 'notes-input', rows: 3, placeholder: 'Notes' })
+    notes.value = current.notes
+
+    // ---- key file: any small file, stored inside this entry ----
+    let keyFile = current.keyFile
+    let keyFileName = current.keyFileName
+    const keyLabel = el('span', { class: 'key-file muted small' })
+    const passphraseBlock = el('div', { class: 'stack' }, el('label', {}, 'Key passphrase'), passphrase.wrap)
+    const clearKey = el('button', { type: 'button', class: 'link small' }, 'Remove')
+    const refreshKey = (): void => {
+        keyLabel.textContent = keyFile ? `${keyFileName || 'Key file'} · ${keyFileSize({ ...current, keyFile })}` : ''
+        clearKey.hidden = !keyFile
+        passphraseBlock.hidden = !keyFile
+    }
+    clearKey.addEventListener('click', () => {
+        keyFile = ''
+        keyFileName = ''
+        passphrase.input.value = ''
+        refreshKey()
+    })
+    const fileInput = el('input', { type: 'file', hidden: true })
+    fileInput.addEventListener('change', async () => {
+        const file = fileInput.files?.[0]
+        fileInput.value = ''
+        if (!file) {
+            return
+        }
+        if (file.size > MAX_CREDENTIAL_FILE) {
+            setError(err, 'That file is too large to be a key file.')
+            return
+        }
+        setError(err, null)
+        keyFile = toBase64(new Uint8Array(await file.arrayBuffer()))
+        keyFileName = file.name
+        refreshKey()
+    })
+    const pickKey = el('button', { type: 'button', class: 'secondary pick', onclick: () => fileInput.click() }, icon('key', 16), 'Choose key file')
+    refreshKey()
+
+    const save = el('button', { type: 'submit', class: 'primary' }, c ? 'Save' : 'Add password')
+    const close = (): void => overlay.remove()
+    const remove = async (): Promise<void> => {
+        if (!c) {
+            return
+        }
+        const ok = await dialog({
+            title: `Delete ${c.name}?`,
+            message: 'The saved password and key file are removed on all your devices.',
+            danger: true,
+            ok: 'Delete',
+        })
+        if (!ok) {
+            return
+        }
+        try {
+            await saveChange(items => deleteCredential(items, c.id))
+            close()
+            passwordsScreen()
+            toast('Password deleted')
+        } catch (e: any) {
+            setError(err, e.message)
+        }
+    }
+    const form = el('form', { class: 'sheet edit' },
+        el('div', { class: 'handle' }),
+        el('h3', {}, c ? 'Edit password' : 'New password'),
+        ...field('Name', name),
+        ...field('Website or host', url),
+        ...field('Username', username),
+        ...field('Email', email),
+        el('div', { class: 'label-row' }, el('label', {}, 'Password'), generate),
+        password.wrap,
+        el('div', { class: 'label-row' }, el('label', {}, 'Key file'), clearKey),
+        el('div', { class: 'key-pick' }, pickKey, keyLabel),
+        fileInput,
+        passphraseBlock,
+        ...field('Notes', notes),
+        err,
+        save,
+        c && el('button', { type: 'button', class: 'link danger-text', onclick: () => void remove() }, icon('trash', 16), 'Delete password'),
+        el('button', { type: 'button', class: 'link', onclick: close }, 'Cancel'),
+    )
+    form.addEventListener('input', () => setError(err, null))
+    form.addEventListener('submit', e => {
+        e.preventDefault()
+        const edited: Credential = {
+            ...current,
+            name: name.value.trim() || url.value.trim() || username.value.trim() || email.value.trim() || keyFileName,
+            url: url.value.trim(),
+            username: username.value.trim(),
+            email: email.value.trim(),
+            password: password.input.value,
+            keyFile,
+            keyFileName,
+            passphrase: keyFile ? passphrase.input.value : '',
+            notes: notes.value,
+        }
+        const problem = validateCredential(edited)
+        setError(err, problem)
+        if (problem) {
+            return
+        }
+        void busy(save, 'Saving…', async () => {
+            try {
+                let saved = edited
+                await saveChange(items => {
+                    const [out, result] = saveCredential(items, edited, crypto.randomUUID())
+                    saved = result
+                    return out
+                })
+                close()
+                passwordsScreen()
+                credentialSheet(credentials.find(x => x.id === saved.id) ?? saved)
+                toast(c ? 'Saved' : 'Password added')
+            } catch (e: any) {
+                setError(err, e instanceof WrongPassphraseError ? 'The synced data no longer opens with this passphrase. Unlock again.' : e.message)
+            }
+        })
+    })
+    const overlay = el('div', { class: 'overlay' }, form)
+    document.body.append(overlay)
+    if (!c) {
+        name.focus()
+    }
+}
+
 // ---------- lifecycle ----------
 
 initTerminal({
     onHide: () => {
         if (vaultKey) {
-            hostsScreen()
+            home()
         }
     },
     onSavePassword: async (h, password, user) => {
@@ -911,7 +1248,7 @@ document.addEventListener('visibilitychange', () => {
         // Back in the app: pick up changes made on other devices
         refreshVault().then(() => {
             if (vaultKey && !document.querySelector('.overlay') && !isTerminalVisible()) {
-                hostsScreen()
+                home()
             }
         }).catch(() => null)
     }

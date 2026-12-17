@@ -36,7 +36,9 @@ const TYPE_ICONS: Record<string, string> = {
     local: 'fas fa-terminal',
 }
 
-export type HomeView = 'hosts' | 'sftp'
+export type HomeView = 'hosts' | 'sftp' | 'passwords'
+
+const HOME_VIEWS: HomeView[] = ['hosts', 'sftp', 'passwords']
 
 function hashString(value: string): number {
     let h = 0
@@ -84,7 +86,9 @@ export class StartPageComponent extends BaseComponent {
     groups: GroupChip[] = []
     filtered: HostEntry[] = []
 
-    view: HomeView = window.localStorage.startPageView === 'sftp' ? 'sftp' : 'hosts'
+    view: HomeView = HOME_VIEWS.includes(window.localStorage.startPageView) ? window.localStorage.startPageView : 'hosts'
+    /** Saved password count, once the vault has been opened on this page */
+    passwordCount: number|null = null
     connectedIds = new Set<string>()
     sync: SyncStatusView | null = null
     now = Date.now()

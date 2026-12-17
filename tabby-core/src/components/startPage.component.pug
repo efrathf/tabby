@@ -14,6 +14,10 @@
                 i.fas.fa-folder-open
                 span SFTP
                 span.badge-count {{ sshCount }}
+            a.nav-item([class.active]='view === "passwords"', (click)='setView("passwords")')
+                i.fas.fa-key
+                span(translate) Passwords
+                span.badge-count(*ngIf='passwordCount !== null') {{ passwordCount }}
             a.nav-item((click)='openLocalTerminal()')
                 i.fas.fa-terminal
                 span(translate) Local terminal
@@ -51,7 +55,9 @@
 
         .version.selectable {{ 'Version: {version}'|translate:{ version: homeBase.appVersion } }}
 
-    main.content-area
+    password-vault.content-area(*ngIf='view === "passwords"', (countChange)='passwordCount = $event')
+
+    main.content-area(*ngIf='view !== "passwords"')
         header.hosts-header
             .d-flex.align-items-center.mb-3
                 div.me-auto

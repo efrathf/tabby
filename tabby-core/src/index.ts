@@ -16,6 +16,8 @@ import { TabBodyComponent } from './components/tabBody.component'
 import { PromptModalComponent } from './components/promptModal.component'
 import { SafeModeModalComponent } from './components/safeModeModal.component'
 import { StartPageComponent } from './components/startPage.component'
+import { PasswordVaultComponent } from './components/passwordVault.component'
+import { EditCredentialModalComponent } from './components/editCredentialModal.component'
 import { TabHeaderComponent } from './components/tabHeader.component'
 import { TitleBarComponent } from './components/titleBar.component'
 import { ToggleComponent } from './components/toggle.component'
@@ -106,6 +108,8 @@ const PROVIDERS = [
         CheckboxComponent,
         PromptModalComponent,
         StartPageComponent,
+        PasswordVaultComponent,
+        EditCredentialModalComponent,
         TabBodyComponent,
         TabHeaderComponent,
         TitleBarComponent,
