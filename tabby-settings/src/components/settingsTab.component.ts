@@ -15,6 +15,7 @@ import {
     AppService,
     LocaleService,
     TranslateService,
+    BRAND,
 } from 'tabby-core'
 
 import { SettingsTabProvider } from '../api'
@@ -31,6 +32,7 @@ import { ReleaseNotesComponent } from './releaseNotesTab.component'
 export class SettingsTabComponent extends BaseTabComponent {
     @Input() activeTab: string
     Platform = Platform
+    BRAND = BRAND
     configDefaults: any
     configFile: string
     isShellIntegrationInstalled = false

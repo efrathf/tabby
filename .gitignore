@@ -22,6 +22,7 @@ npm-debug.log
 
 builtin-plugins
 package-lock.json
+!/mobile/package-lock.json
 yarn-error.log
 
 docs/api

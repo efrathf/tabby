@@ -4,6 +4,7 @@
 import { BaseTabComponent } from '../components/baseTab.component'
 import { NewTabParameters } from '../services/tabs.service'
 import { FullyDefined } from '../services/config.service'
+import type { DetectedOs } from '../osIcons'
 
 export interface Profile {
     id: string
@@ -20,6 +21,9 @@ export interface Profile {
     weight: number
     isBuiltin: boolean
     isTemplate: boolean
+
+    /** Operating system seen at the last connection (SSH); shown as the host icon */
+    detectedOs?: DetectedOs
 }
 
 export interface ConnectableProfile extends Profile {

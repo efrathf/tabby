@@ -6,6 +6,9 @@
 }
 
 .home {
+    --home-accent: var(--theme-primary, #3b82f6);
+    --home-border: color-mix(in srgb, currentColor 13%, transparent);
+    --home-padding: clamp(16px, 3vw, 36px);
     flex: auto;
     display: flex;
     min-height: 0;
@@ -15,12 +18,12 @@
 
 .sidebar {
     flex: none;
-    width: 220px;
+    width: clamp(158px, 21vw, 224px);
     display: flex;
     flex-direction: column;
     padding: 18px 12px 12px;
-    background: rgba(0, 0, 0, .25);
-    border-right: 1px solid rgba(127, 127, 127, .15);
+    background: var(--theme-bg-more, #20232c);
+    border-right: 1px solid var(--home-border);
     overflow-y: auto;
 }
 
@@ -66,9 +69,11 @@ nav {
     align-items: center;
     gap: 10px;
     padding: 8px 10px;
+    border: 1px solid transparent;
     border-radius: 8px;
+    background: transparent;
     color: inherit;
-    text-decoration: none;
+    text-align: left;
     cursor: pointer;
     opacity: .78;
     transition: background .1s, opacity .1s;
@@ -86,16 +91,19 @@ nav {
 
     &.active {
         opacity: 1;
-        background: rgba(59, 130, 246, .18);
-        color: #fff;
+        border-color: color-mix(in srgb, var(--home-accent) 24%, transparent);
+        background: color-mix(in srgb, var(--home-accent) 14%, transparent);
 
         > i {
-            color: #60a5fa;
+            color: color-mix(in srgb, var(--home-accent) 70%, currentColor);
         }
     }
 
     .badge-count {
         margin-left: auto;
+        padding: 1px 6px;
+        border-radius: 6px;
+        background: color-mix(in srgb, currentColor 9%, transparent);
         font-size: 11px;
         opacity: .55;
         font-variant-numeric: tabular-nums;
@@ -107,8 +115,11 @@ nav {
     align-items: center;
     gap: 10px;
     padding: 10px;
+    border: 1px solid var(--home-border);
     border-radius: 10px;
     background: rgba(127, 127, 127, .1);
+    color: inherit;
+    text-align: left;
     cursor: pointer;
     transition: background .1s;
 
@@ -138,6 +149,7 @@ nav {
     }
 
     .sync-email {
+        display: block;
         font-size: 12.5px;
         font-weight: 600;
         white-space: nowrap;
@@ -192,12 +204,14 @@ nav {
 
 .hosts-header {
     flex: none;
-    padding: 26px 32px 16px;
-    border-bottom: 1px solid rgba(127, 127, 127, .15);
+    padding: 26px var(--home-padding) 16px;
+    border-bottom: 1px solid var(--home-border);
+    background: radial-gradient(ellipse at top right, color-mix(in srgb, var(--home-accent) 12%, transparent), transparent 68%);
 
     h2 {
         font-weight: 700;
-        font-size: 24px;
+        font-size: clamp(25px, 3vw, 32px);
+        letter-spacing: -.025em;
     }
 
     .subtitle {
@@ -205,6 +219,28 @@ nav {
         font-size: 12.5px;
         opacity: .6;
     }
+}
+
+.header-heading, .host-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+}
+
+.header-heading {
+    justify-content: space-between;
+    margin-bottom: 18px;
+}
+
+.header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.host-toolbar {
+    margin-top: 14px;
 }
 
 .search-box {
@@ -274,21 +310,22 @@ nav {
 .hosts-body {
     flex: auto;
     overflow-y: auto;
-    padding: 20px 32px;
+    padding: 22px var(--home-padding);
 }
 
 // ---------- host cards ----------
 
 .hosts {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+    gap: 14px;
 
     &.list {
         grid-template-columns: 1fr;
         gap: 6px;
 
         .host {
+            grid-template-columns: auto minmax(0, 1fr) auto auto;
             padding: 10px 14px;
         }
 
@@ -298,52 +335,30 @@ nav {
             font-size: 15px;
         }
 
-        .host-info {
-            display: flex;
-            align-items: center;
-            gap: 18px;
-        }
-
-        .host-name {
-            min-width: 220px;
-        }
-
-        .host-address {
-            flex: 1;
-        }
-
-        .host-meta {
-            margin-top: 0;
-        }
-
-        .corner-actions {
-            position: static;
-            order: 3;
+        .host-actions {
+            grid-column: auto;
+            padding-top: 0;
+            border-top: 0;
         }
     }
 }
 
 .host {
-    position: relative;
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: 1fr auto;
     align-items: center;
-    gap: 14px;
+    gap: 12px;
     padding: 14px 16px;
     border-radius: 12px;
-    background: rgba(127, 127, 127, .07);
-    border: 1px solid rgba(127, 127, 127, .14);
+    background: linear-gradient(145deg, color-mix(in srgb, var(--home-accent) 5%, transparent), transparent 70%), var(--theme-bg-more, #20232c);
+    border: 1px solid var(--home-border);
     cursor: default;
-    outline: none;
-    transition: background .12s, border-color .12s, transform .12s, box-shadow .12s;
+    transition: border-color .12s, box-shadow .12s;
 
-    &:hover, &:focus {
-        background: rgba(127, 127, 127, .13);
-        border-color: rgba(127, 127, 127, .3);
-        box-shadow: 0 4px 18px rgba(0, 0, 0, .25);
-
-        .corner-actions {
-            opacity: 1;
-        }
+    &:hover, &:focus-within {
+        border-color: color-mix(in srgb, var(--home-accent) 45%, var(--home-border));
+        box-shadow: 0 6px 20px rgba(0, 0, 0, .14);
     }
 
     &.connected {
@@ -364,6 +379,11 @@ nav {
     color: #fff;
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12);
 
+    .os-logo {
+        width: 24px;
+        height: 24px;
+    }
+
     .online {
         position: absolute;
         right: -3px;
@@ -377,7 +397,6 @@ nav {
 }
 
 .host-info {
-    flex: auto;
     min-width: 0;
 }
 
@@ -437,20 +456,16 @@ nav {
     }
 }
 
-// Edit / more: in the corner on hover, so they never squeeze the text
 .corner-actions {
-    position: absolute;
-    top: 4px;
-    right: 6px;
     display: flex;
-    gap: 0;
-    opacity: 0;
-    transition: opacity .12s;
+    align-self: start;
+    gap: 2px;
 
     .icon-btn {
-        padding: 2px 6px;
-        font-size: 11px;
-        opacity: .55;
+        padding: 4px 6px;
+        color: inherit;
+        font-size: 12px;
+        opacity: .72;
 
         &:hover {
             opacity: 1;
@@ -459,14 +474,35 @@ nav {
 }
 
 .host-actions {
-    flex: none;
+    grid-column: 1 / -1;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
+    justify-content: flex-end;
+    gap: 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--home-border);
 
     .action {
         white-space: nowrap;
         border-radius: 8px;
+    }
+}
+
+.nav-item:focus-visible, .sync-card:focus-visible, .host:focus-visible, .icon-btn:focus-visible {
+    outline: 2px solid var(--home-accent);
+    outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+    .hosts.list .host {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+
+        .host-actions {
+            grid-column: 1 / -1;
+            padding-top: 8px;
+            border-top: 1px solid var(--home-border);
+        }
     }
 }
 
@@ -485,7 +521,7 @@ nav {
         align-items: center;
         justify-content: center;
         font-size: 30px;
-        background: rgba(127, 127, 127, .14);
-        opacity: .8;
+        background: color-mix(in srgb, var(--home-accent) 14%, transparent);
+        border: 1px solid color-mix(in srgb, var(--home-accent) 25%, transparent);
     }
 }

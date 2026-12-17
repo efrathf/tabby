@@ -32,6 +32,7 @@ public class SshPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "connect", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "write", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "resize", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "probe", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "disconnect", returnType: CAPPluginReturnPromise),
     ]
 
@@ -97,6 +98,25 @@ public class SshPlugin: CAPPlugin, CAPBridgedPlugin {
             try? entry.session.resize(call.getInt("cols") ?? 80, rows: call.getInt("rows") ?? 24)
         }
         call.resolve()
+    }
+
+    /// Runs one command on its own channel (not in the shell); resolves {output}.
+    @objc func probe(_ call: CAPPluginCall) {
+        guard let entry = entry(call.getString("id")), let command = call.getString("command") else {
+            call.reject("not connected")
+            return
+        }
+        let maxBytes = call.getInt("maxBytes") ?? 16384
+        let timeoutMs = call.getInt("timeoutMs") ?? 10000
+        DispatchQueue.global(qos: .utility).async {
+            var error: NSError?
+            let output = entry.session.runProbe(command, maxBytes: maxBytes, timeoutMs: timeoutMs, error: &error)
+            if let error = error {
+                call.reject(error.localizedDescription)
+            } else {
+                call.resolve(["output": output])
+            }
+        }
     }
 
     @objc func disconnect(_ call: CAPPluginCall) {

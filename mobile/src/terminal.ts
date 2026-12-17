@@ -10,6 +10,7 @@ import { Clipboard } from '@capacitor/clipboard'
 import {
     Ssh, parseSshError, base64ToBytes, bytesToBase64, getKnownHostKey, setKnownHostKey,
 } from './ssh.ts'
+import { type DetectedOs, OS_DETECT_COMMAND, OS_DETECT_MAX_BYTES, detectOs } from './osIcons.ts'
 import { dialog, toast } from './dialog.ts'
 import { icon } from './icons.ts'
 import type { Host } from './hosts.ts'
@@ -25,6 +26,8 @@ export interface TerminalCallbacks {
     onHide: () => void
     /** Save a password the user typed at the prompt into the vault */
     onSavePassword: (host: Host, password: string, user: string) => Promise<void>
+    /** The server's operating system was found (or changed) after connecting */
+    onDetectedOs: (host: Host, os: DetectedOs) => Promise<void>
 }
 
 type State = 'connecting' | 'connected' | 'closed'
@@ -617,6 +620,7 @@ async function connect (s: Session): Promise<void> {
             if (active === s) {
                 s.term.focus()
             }
+            void detectRemoteOs(s.id, h)
             const toSave = pendingSave.get(s.id)
             if (toSave) {
                 pendingSave.delete(s.id)
@@ -676,6 +680,23 @@ async function connect (s: Session): Promise<void> {
         }
     }
     setState(s, 'closed', 'Could not connect')
+}
+
+/**
+ * Like Termius: find the server's OS once connected, on a separate channel
+ * (nothing is typed into the terminal). Best effort; app builds without the
+ * native probe simply skip it.
+ */
+async function detectRemoteOs (id: string, h: Host): Promise<void> {
+    try {
+        const { output } = await Ssh.probe({ id, command: OS_DETECT_COMMAND, maxBytes: OS_DETECT_MAX_BYTES, timeoutMs: 10000 })
+        const os = detectOs(output)
+        if (os && (os.id !== h.os?.id || os.name !== h.os?.name)) {
+            await callbacks.onDetectedOs(h, os)
+        }
+    } catch {
+        // unsupported server, old app build, or the session ended
+    }
 }
 
 export function initTerminal (cb: TerminalCallbacks): void {

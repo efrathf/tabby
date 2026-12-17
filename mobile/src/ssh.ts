@@ -24,6 +24,8 @@ export interface SshPlugin {
     connect (options: ConnectOptions): Promise<void>
     write (options: { id: string, data: string }): Promise<void>
     resize (options: { id: string, cols: number, rows: number }): Promise<void>
+    /** Runs one command on its own channel of the session (never in the shell). */
+    probe (options: { id: string, command: string, maxBytes: number, timeoutMs: number }): Promise<{ output: string }>
     disconnect (options: { id: string }): Promise<void>
     addListener (event: 'data', fn: (e: { id: string, data: string }) => void): Promise<PluginListenerHandle>
     addListener (event: 'close', fn: (e: { id: string, reason: string }) => void): Promise<PluginListenerHandle>

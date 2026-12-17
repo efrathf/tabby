@@ -2,7 +2,8 @@ import './style.css'
 import * as api from './api.ts'
 import { checkKdfParams, decryptVault, deriveKey, encryptVault, fromBase64, toBase64, VaultKey, WrongPassphraseError } from './crypto.ts'
 import { SecureStore, secureErrorCode } from './secure.ts'
-import { addHost, applyHostEdit, deleteHost, groupsFromPayload, Host, HostEdit, PasswordSuggestion, hostsFromPayload, keyProblem, Payload, PAYLOAD_FORMAT, validateEdit } from './hosts.ts'
+import { OS_ICONS, osIconForeground } from './osIcons.ts'
+import { addHost, applyHostEdit, deleteHost, setDetectedOs, groupsFromPayload, Host, HostEdit, PasswordSuggestion, hostsFromPayload, keyProblem, Payload, PAYLOAD_FORMAT, validateEdit } from './hosts.ts'
 import { dialog, toast } from './dialog.ts'
 import { icon, IconName, setEye } from './icons.ts'
 import { App } from '@capacitor/app'
@@ -445,6 +446,24 @@ function colorFor (s: string): string {
     return PALETTE[Math.abs(h) % PALETTE.length]
 }
 
+/** The OS logo once the host has been connected to (like Termius), else the first letter. */
+function hostAvatar (h: Host, big = false): HTMLElement {
+    const os = h.os ? OS_ICONS[h.os.id] : undefined
+    if (!os) {
+        return el('div', { class: big ? 'avatar big' : 'avatar', style: `background:${colorFor(h.name)}` }, (h.name[0] ?? '?').toUpperCase())
+    }
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('viewBox', '0 0 24 24')
+    svg.setAttribute('width', big ? '28' : '22')
+    svg.setAttribute('height', big ? '28' : '22')
+    svg.setAttribute('fill', osIconForeground(os.color))
+    svg.setAttribute('aria-hidden', 'true')
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+    path.setAttribute('d', os.path)
+    svg.append(path)
+    return el('div', { class: big ? 'avatar big os' : 'avatar os', style: `background:${os.color}`, title: h.os!.name }, svg)
+}
+
 function address (h: Host): string {
     return `${h.user ? h.user + '@' : ''}${h.host}${h.port !== 22 ? ':' + h.port : ''}`
 }
@@ -469,7 +488,7 @@ function hostsScreen (): void {
                 hostSheet(h)
             })
             nodes.push(el('div', { class: 'host', role: 'button', tabindex: 0, onclick: () => connectOrDetails(h) },
-                el('div', { class: 'avatar', style: `background:${colorFor(h.name)}` }, (h.name[0] ?? '?').toUpperCase()),
+                hostAvatar(h),
                 el('div', { class: 'info' },
                     el('div', { class: 'name' }, h.name),
                     el('div', { class: 'addr' }, address(h)),
@@ -576,11 +595,12 @@ function hostSheet (h: Host): void {
     const sheet = el('div', { class: 'sheet' },
         el('div', { class: 'handle' }),
         el('div', { class: 'sheet-head' },
-            el('div', { class: 'avatar big', style: `background:${colorFor(h.name)}` }, (h.name[0] ?? '?').toUpperCase()),
+            hostAvatar(h, true),
             el('div', {}, el('h3', {}, h.name), el('div', { class: 'muted small' }, h.group || h.type.toUpperCase())),
         ),
         row('Host', h.host),
         row('Port', String(h.port)),
+        h.os && row('System', h.os.name),
         h.user && row('User', h.user),
         passwordRow(),
         ...h.keys.map(k => keyRow(k.description)),
@@ -1202,6 +1222,12 @@ function credentialEditScreen (c: Credential|null): void {
 initTerminal({
     onHide: () => {
         if (vaultKey) {
+            home()
+        }
+    },
+    onDetectedOs: async (h, os) => {
+        await saveChange(items => setDetectedOs(items, h.id, os))
+        if (vaultKey && !isTerminalVisible() && !document.querySelector('.overlay')) {
             home()
         }
     },

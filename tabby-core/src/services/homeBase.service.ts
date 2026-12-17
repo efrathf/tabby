@@ -3,6 +3,7 @@ import * as mixpanel from 'mixpanel'
 import { v4 as uuidv4 } from 'uuid'
 import { ConfigService } from './config.service'
 import { PlatformService, BOOTSTRAP_DATA, BootstrapData, HostAppService } from '../api'
+import { BRAND, BRAND_DISCUSSIONS_URL, BRAND_ISSUES_URL } from '../brand'
 
 @Injectable({ providedIn: 'root' })
 export class HomeBaseService {
@@ -24,11 +25,15 @@ export class HomeBaseService {
     }
 
     openGitHub (): void {
-        this.platform.openExternal('https://github.com/Eugeny/tabby')
+        this.platform.openExternal(BRAND.repoUrl)
     }
 
-    openDiscord (): void {
-        this.platform.openExternal('https://discord.gg/Vn7BjmzhtF')
+    openCommunity (): void {
+        this.platform.openExternal(BRAND_DISCUSSIONS_URL)
+    }
+
+    openUpstream (): void {
+        this.platform.openExternal(BRAND.upstreamUrl)
     }
 
     openTranslations (): void {
@@ -41,7 +46,7 @@ export class HomeBaseService {
         const plugins = this.bootstrapData.installedPlugins.filter(x => !x.isBuiltin).map(x => x.name)
         body += `Plugins: ${plugins.join(', ') || 'none'}\n`
         body += `Frontend: ${this.config.store.terminal?.frontend}\n\n`
-        this.platform.openExternal(`https://github.com/Eugeny/tabby/issues/new?body=${encodeURIComponent(body)}`)
+        this.platform.openExternal(`${BRAND_ISSUES_URL}?body=${encodeURIComponent(body)}`)
     }
 
     enableAnalytics (): void {

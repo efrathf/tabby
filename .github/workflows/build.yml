@@ -1,5 +1,10 @@
 name: Package-Build
 on: [push, pull_request, workflow_dispatch]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
 jobs:
   Lint:
     runs-on: ubuntu-24.04
@@ -14,16 +19,13 @@ jobs:
       uses: actions/setup-node@v4.4.0
       with:
         node-version: 22
+        cache: yarn
+        cache-dependency-path: '**/yarn.lock'
 
     - name: Install deps
       run: |
         sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libsecret-1-dev
-        npm i -g yarn
-        cd app
-        yarn
-        cd ..
-        rm app/node_modules/.yarn-integrity
-        yarn
+        yarn install --frozen-lockfile
 
     - name: Test SSH TERM
       run: yarn run test:ssh-term
@@ -38,14 +40,15 @@ jobs:
       run: yarn run lint
 
   macOS-Build:
-    runs-on: macos-15
-    needs: Lint
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         include:
           - arch: x86_64
+            os: macos-15-intel
             rust_triple: x86_64-apple-darwin
           - arch: arm64
+            os: macos-15
             rust_triple: aarch64-apple-darwin
       fail-fast: false
 
@@ -63,22 +66,16 @@ jobs:
       uses: actions/setup-node@v4.4.0
       with:
         node-version: 22
+        cache: yarn
+        cache-dependency-path: '**/yarn.lock'
 
     - run: rustup target add ${{matrix.rust_triple}}
 
-    - name: Install deps
+    - name: Build app and plugins
       run: |
-        yarn --network-timeout 1000000
-      env:
-        ARCH: ${{matrix.arch}}
-
-    - name: Webpack
-      run: yarn run build
-
-    - name: Prepackage plugins
-      run: scripts/prepackage-plugins.mjs
-      env:
-        ARCH: ${{matrix.arch}}
+        yarn install --frozen-lockfile
+        yarn build
+        node scripts/prepackage-plugins.mjs
 
     - run: sed -i '' 's/updateInfo = await/\/\/updateInfo = await/g' node_modules/app-builder-lib/out/targets/ArchiveTarget.js
 
@@ -107,37 +104,27 @@ jobs:
         ARCH: ${{matrix.arch}}
         # DEBUG: electron-builder,electron-builder:*
 
+    - uses: actions/upload-artifact@v4
+      with:
+        name: macOS-${{ matrix.arch }}
+        path: |
+          dist/*.dmg
+          dist/*.zip
+        if-no-files-found: error
+        compression-level: 0
+
     - name: Upload symbols
       run: |
-        sudo npm install -g @sentry/cli --unsafe-perm
-        ./scripts/sentry-upload.mjs
+        if [ -n "$SENTRY_AUTH_TOKEN" ]; then
+          npm exec --yes --package=@sentry/cli -- node scripts/sentry-upload.mjs
+        fi
       env:
         SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
         SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
 
-    - name: Package artifacts
-      run: |
-        mkdir artifact-dmg
-        mv dist/*.dmg artifact-dmg/
-        mkdir artifact-zip
-        mv dist/*.zip artifact-zip/
-
-    - uses: actions/upload-artifact@master
-      name: Upload DMG
-      with:
-        name: macOS .dmg (${{matrix.arch}})
-        path: artifact-dmg
-
-    - uses: actions/upload-artifact@master
-      name: Upload ZIP
-      with:
-        name: macOS .zip (${{matrix.arch}})
-        path: artifact-zip
-
   Linux-Build:
     runs-on: ${{matrix.os}}
-    needs: Lint
     strategy:
       matrix:
         include:
@@ -175,6 +162,8 @@ jobs:
       uses: actions/setup-node@v4.4.0
       with:
         node-version: 22
+        cache: yarn
+        cache-dependency-path: '**/yarn.lock'
 
     - name: Install FPM
       run: |
@@ -185,14 +174,14 @@ jobs:
     - name: Install dependencies
       run: |
         sudo apt-get update
-        sudo apt-get install libfontconfig1-dev libarchive-tools zsh crossbuild-essential-${{matrix.arch}}
+        sudo apt-get install libfontconfig1-dev libarchive-tools crossbuild-essential-${{matrix.arch}}
 
     - name: Setup tar to run as root
       run: sudo chmod u+s "$(command -v tar)"
       if: matrix.build-arch == 'arm'
 
     - name: Download cached sysroot
-      uses: actions/cache@v3
+      uses: actions/cache@v4
       id: dl-cached-sysroot
       if: matrix.build-arch == 'arm'
       with:
@@ -208,29 +197,20 @@ jobs:
 
     - name: Setup env to use ${{matrix.build-arch}} sysroot
       run: |
-        echo "CFLAGS=--sysroot=/${{matrix.build-arch}}-sysroot/" >> $GITHUB_ENV
-        echo "CXXFLAGS=--sysroot=/${{matrix.build-arch}}-sysroot/" >> $GITHUB_ENV
-        echo "LDFLAGS=--sysroot=/${{matrix.build-arch}}-sysroot/" >> $GITHUB_ENV
-
-        [[ ${npm_config_arch} == 'arm' ]] && echo "npm_config_arch=armv7l" >> $GITHUB_ENV
-
-        if [[ ${{matrix.arch}} == 'armhf' ]]; then
-          echo "PKG_CONFIG_PATH=/${{matrix.build-arch}}-sysroot/usr/lib/pkgconfig/:/${{matrix.build-arch}}-sysroot/usr/lib/arm-linux-gnueabihf/pkgconfig/" >> $GITHUB_ENV
-        elif [[ ${{matrix.arch}} == 'arm64' ]]; then
-          echo "PKG_CONFIG_PATH=/${{matrix.build-arch}}-sysroot/usr/lib/pkgconfig/:/${{matrix.build-arch}}-sysroot/usr/lib/aarch64-linux-gnu/pkgconfig/" >> $GITHUB_ENV
-        fi
+        {
+          echo "CFLAGS=--sysroot=/arm-sysroot/"
+          echo "CXXFLAGS=--sysroot=/arm-sysroot/"
+          echo "LDFLAGS=--sysroot=/arm-sysroot/"
+          echo "npm_config_arch=armv7l"
+          echo "PKG_CONFIG_PATH=/arm-sysroot/usr/lib/pkgconfig/:/arm-sysroot/usr/lib/arm-linux-gnueabihf/pkgconfig/"
+        } >> "$GITHUB_ENV"
       if: matrix.build-arch == 'arm'
 
-    - name: Install npm_modules (native)
+    - name: Build app and plugins
       run: |
-        npm i -g yarn node-gyp
-        yarn --network-timeout 1000000 --arch=${{matrix.build-arch}} --target-arch=${{matrix.build-arch}}
-
-    - name: Webpack (${{matrix.arch}})
-      run: yarn run build --arch=${{matrix.build-arch}} --target_arch=${{matrix.build-arch}}
-
-    - name: Prepackage plugins (${{matrix.arch}})
-      run: scripts/prepackage-plugins.mjs
+        yarn install --frozen-lockfile
+        yarn build
+        node scripts/prepackage-plugins.mjs
 
     - name: Build packages (${{matrix.arch}})
       run: scripts/build-linux.mjs
@@ -242,13 +222,27 @@ jobs:
         # DEBUG: electron-builder,electron-builder:*
 
     - name: Build web resources (amd64 only)
-      run: zsh -c 'tar czf tabby-web.tar.gz (tabby-*|web)/dist'
+      run: tar czf tabby-web.tar.gz tabby-*/dist web/dist
       if: matrix.build-arch == 'x64'
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: Linux-${{ matrix.arch }}
+        path: |
+          dist/*.AppImage
+          dist/*.deb
+          dist/*.rpm
+          dist/*.pacman
+          dist/*.tar.gz
+          tabby-web.tar.gz
+        if-no-files-found: error
+        compression-level: 0
 
     - name: Upload symbols (amd64 only)
       run: |
-        sudo npm install -g @sentry/cli --unsafe-perm
-        ./scripts/sentry-upload.mjs
+        if [ -n "$SENTRY_AUTH_TOKEN" ]; then
+          npm exec --yes --package=@sentry/cli -- node scripts/sentry-upload.mjs
+        fi
       if: matrix.build-arch == 'x64'
       env:
         SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -257,7 +251,7 @@ jobs:
 
     - name: Upload packages to packagecloud.io
       uses: TykTechnologies/packagecloud-action@7add92bc6a06914be404cf7fa00a6ccb302e6ac5 # main
-      if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+      if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'Eugeny/tabby'
       env:
         PACKAGECLOUD_TOKEN: ${{ secrets.PACKAGECLOUD_TOKEN }}
       with:
@@ -266,46 +260,8 @@ jobs:
         rpmvers: 'el/9 el/8 ol/6 ol/7'
         debvers: 'ubuntu/bionic ubuntu/focal ubuntu/hirsute ubuntu/impish ubuntu/jammy ubuntu/kinetic ubuntu/noble ubuntu/oracular debian/jessie debian/stretch debian/buster debian/bullseye debian/bookworm debian/trixie debian/forky debian/duke debian/forky debian/sid'
 
-    - uses: actions/upload-artifact@master
-      name: Upload AppImage (${{matrix.arch}})
-      with:
-        name: Linux AppImage (${{matrix.arch}})
-        path: dist/*.AppImage
-
-    - uses: actions/upload-artifact@master
-      name: Upload DEB (${{matrix.arch}})
-      with:
-        name: Linux DEB (${{matrix.arch}})
-        path: dist/*.deb
-
-    - uses: actions/upload-artifact@master
-      name: Upload RPM (${{matrix.arch}})
-      with:
-        name: Linux RPM (${{matrix.arch}})
-        path: dist/*.rpm
-
-    - uses: actions/upload-artifact@master
-      name: Upload Pacman Package (${{matrix.arch}})
-      with:
-        name: Linux Pacman (${{matrix.arch}})
-        path: dist/*.pacman
-
-    - uses: actions/upload-artifact@master
-      name: Upload Linux tarball (${{matrix.arch}})
-      with:
-        name: Linux tarball (${{matrix.arch}})
-        path: dist/*.tar.gz
-
-    - uses: actions/upload-artifact@master
-      name: Upload web tarball (amd64 only)
-      with:
-        name: Web tarball
-        path: tabby-web.tar.gz
-      if: matrix.build-arch == 'x64'
-
   Windows-Build:
     runs-on: windows-2022
-    needs: Lint
     strategy:
       matrix:
         include:
@@ -318,9 +274,7 @@ jobs:
     env:
       RUST_TARGET_TRIPLE: ${{matrix.rust_triple}}
       ARCH: ${{matrix.arch}}
-      # Branch name that enables DigiCert signing in PR builds for debugging.
-      # Change this value to match the feature branch you want to test signing on.
-      SIGN_ON_BRANCH: signing-debug
+      SIGN_WINDOWS: ${{ github.event_name == 'push' && github.ref_type == 'tag' && vars.SM_KEYPAIR_ALIAS != '' }}
 
     steps:
     - name: Checkout
@@ -337,7 +291,7 @@ jobs:
         echo "PATH=$newPath" >> $env:GITHUB_ENV
 
     - name: Decode certificate
-      if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags'))
+      if: env.SIGN_WINDOWS == 'true'
       env:
         SM_CLIENT_CERT_FILE_B64: ${{ secrets.SM_CLIENT_CERT_FILE_B64 }}
       run: |
@@ -347,7 +301,7 @@ jobs:
       shell: bash
 
     - name: Setup Software Trust Manager
-      if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags'))
+      if: env.SIGN_WINDOWS == 'true'
       uses: digicert/code-signing-software-trust-action@cb502242630f8556eb815a4f9c1e8c64d2a2d2a3 # v1.0.0
       env:
         SM_HOST: ${{ vars.SM_HOST }}
@@ -355,40 +309,12 @@ jobs:
         SM_CLIENT_CERT_FILE: ${{ env.SM_CLIENT_CERT_FILE }}
         SM_CLIENT_CERT_PASSWORD: ${{ secrets.SM_CLIENT_CERT_PASSWORD }}
 
-    - name: smctl diagnostics
-      if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags'))
-      shell: powershell
-      env:
-        SM_LOG_LEVEL: TRACE
-        SM_API_KEY: ${{ secrets.SM_API_KEY }}
-        SM_HOST: ${{ vars.SM_HOST }}
-        SM_KEYPAIR_ALIAS: ${{ vars.SM_KEYPAIR_ALIAS }}
-        SM_CODE_SIGNING_CERT_SHA1_HASH: ${{ vars.SM_CODE_SIGNING_CERT_SHA1_HASH }}
-        SM_CLIENT_CERT_FILE: ${{ env.SM_CLIENT_CERT_FILE }}
-        SM_CLIENT_CERT_PASSWORD: ${{ secrets.SM_CLIENT_CERT_PASSWORD }}
-      run: |
-        Write-Host "=== smctl version ==="
-        smctl.exe --version
-
-        Write-Host "=== smctl healthcheck ==="
-        smctl.exe healthcheck
-
-        Write-Host "=== smctl healthcheck --tools ==="
-        smctl.exe healthcheck --tools
-
-        Write-Host "=== smctl keypair ls ==="
-        smctl.exe keypair ls
-
-        Write-Host "=== smctl certificate ls ==="
-        smctl.exe certificate ls
-
-        Write-Host "=== Windows SDK signtool path(s) ==="
-        Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits" -Filter "signtool.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
-
     - name: Installing Node
       uses: actions/setup-node@v4.4.0
       with:
         node-version: 22
+        cache: yarn
+        cache-dependency-path: '**/yarn.lock'
 
     - run: rustup target add ${{matrix.rust_triple}}
 
@@ -432,24 +358,20 @@ jobs:
         Copy-Item $built.FullName extras\UAC.exe -Force
         Get-Item extras\UAC.exe | Format-List FullName, Length, LastWriteTime
 
-    - name: Build
-      shell: powershell
+    - name: Build app and plugins
       run: |
-        npm i -g yarn node-gyp
-        yarn --network-timeout 1000000
-        yarn run build
+        yarn install --frozen-lockfile
+        yarn build
         node scripts/prepackage-plugins.mjs
-      env:
-        ARCH: ${{matrix.arch}}
 
     - name: Build packages without signing
       run: node scripts/build-windows.mjs
-      if: "! (github.event_name == 'push' && (startsWith(github.ref, 'refs/tags')))"
+      if: env.SIGN_WINDOWS != 'true'
       env:
         ARCH: ${{matrix.arch}}
 
     - name: Build and sign packages
-      if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags'))
+      if: env.SIGN_WINDOWS == 'true'
       shell: powershell
       run: |
         Get-FileHash $env:SM_CLIENT_CERT_FILE -Algorithm MD5
@@ -484,15 +406,6 @@ jobs:
         SM_KEYPAIR_ALIAS: ${{ vars.SM_KEYPAIR_ALIAS }}
         SM_LOG_LEVEL: TRACE
         # DEBUG: electron-builder,electron-builder:*
-
-    - name: Upload symbols
-      run: |
-        npm install @sentry/cli
-        node scripts/sentry-upload.mjs
-      env:
-        SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-        SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
-        SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
 
     - name: Add VC Runtime to portable zip
       shell: powershell
@@ -530,21 +443,61 @@ jobs:
           Write-Host "Portable zip updated with VC Runtime"
         }
 
-    - name: Package artifacts
+    - uses: actions/upload-artifact@v4
+      with:
+        name: Windows-${{ matrix.arch }}
+        path: |
+          dist/*-setup-*.exe
+          dist/*-portable-*.zip
+        if-no-files-found: error
+        compression-level: 0
+
+    - name: Upload symbols
+      shell: bash
       run: |
-        mkdir artifact-setup
-        mv dist/*-setup-*.exe artifact-setup/
-        mkdir artifact-portable
-        mv dist/*-portable-*.zip artifact-portable/
+        if [ -n "$SENTRY_AUTH_TOKEN" ]; then
+          npm install --no-save @sentry/cli
+          node scripts/sentry-upload.mjs
+        fi
+      env:
+        SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+        SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
 
-    - uses: actions/upload-artifact@master
-      name: Upload installer
+  Android-Build:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4.4.0
       with:
-        name: Windows installer (${{matrix.arch}})
-        path: artifact-setup
-
-    - uses: actions/upload-artifact@master
-      name: Upload portable build
+        node-version: 22
+        cache: npm
+        cache-dependency-path: mobile/package-lock.json
+    - uses: actions/setup-java@v4
       with:
-        name: Windows portable build (${{matrix.arch}})
-        path: artifact-portable
+        distribution: temurin
+        java-version: 17
+    - uses: actions/setup-go@v5
+      with:
+        go-version-file: mobile/native/sshcore/go.mod
+        cache-dependency-path: mobile/native/sshcore/go.sum
+    - uses: gradle/actions/setup-gradle@v4
+    - name: Install Android SDK packages
+      run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+    - name: Install mobile dependencies
+      run: npm ci --no-audit --no-fund
+    - name: Build Android APK
+      run: |
+        npm test
+        npm run native:android
+        npm run apk
+    - uses: actions/upload-artifact@v4
+      with:
+        name: Android-APK
+        path: |
+          mobile/android/app/build/outputs/apk/debug/app-debug.apk
+        if-no-files-found: error
+        compression-level: 0

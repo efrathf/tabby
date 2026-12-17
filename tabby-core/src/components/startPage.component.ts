@@ -9,6 +9,7 @@ import { AppService } from '../services/app.service'
 import { PlatformService } from '../api/platform'
 import { PartialProfile, Profile } from '../api/profileProvider'
 import { BaseComponent } from './base.component'
+import { OS_ICONS, osIconForeground } from '../osIcons'
 import { SplitTabComponent } from './splitTab.component'
 import { BaseTabComponent } from './baseTab.component'
 
@@ -25,6 +26,8 @@ interface HostEntry {
     avatarColor: string
     iconClass: string
     lastUsed: number | null
+    /** Logo of the OS found at the last connection, shown instead of the type icon */
+    os: { name: string, path: string, color: string, foreground: string } | null
 }
 
 const AVATAR_COLORS = ['#3b82f6', '#8b5cf6', '#ec4899', '#f97316', '#10b981', '#06b6d4', '#eab308', '#ef4444', '#6366f1', '#14b8a6']
@@ -174,12 +177,27 @@ export class StartPageComponent extends BaseComponent {
             typeLabel,
             groupId,
             groupName,
-            searchText: [profile.name, address, typeLabel, groupName, o.user, o.host].filter(x => x).join(' ').toLowerCase(),
+            searchText: [profile.name, address, typeLabel, groupName, o.user, o.host, profile.detectedOs?.name].filter(x => x).join(' ').toLowerCase(),
             isSSH: profile.type === 'ssh',
             initials: initialsOf(name),
             avatarColor: profile.color ?? AVATAR_COLORS[hashString(profile.id ?? name) % AVATAR_COLORS.length],
             iconClass: profile.icon?.startsWith('fa') ? profile.icon : TYPE_ICONS[profile.type] ?? 'fas fa-server',
             lastUsed: profile.id ? this.lastUsed[profile.id] ?? null : null,
+            os: this.osOf(profile),
+        }
+    }
+
+    private osOf (profile: PartialProfile<Profile>): HostEntry['os'] {
+        const detected = profile.detectedOs
+        const icon = detected?.id && Object.prototype.hasOwnProperty.call(OS_ICONS, detected.id) ? OS_ICONS[detected.id] : null
+        if (!icon) {
+            return null
+        }
+        return {
+            name: detected!.name || icon.title,
+            path: icon.path,
+            color: icon.color,
+            foreground: osIconForeground(icon.color),
         }
     }
 

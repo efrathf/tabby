@@ -35,6 +35,10 @@ type message struct {
 	Data         string `json:"data,omitempty"`
 	Message      string `json:"message,omitempty"`
 	Reason       string `json:"reason,omitempty"`
+	Command      string `json:"command,omitempty"`
+	MaxBytes     int    `json:"maxBytes,omitempty"`
+	TimeoutMs    int    `json:"timeoutMs,omitempty"`
+	Output       string `json:"output,omitempty"`
 }
 
 type wsListener struct {
@@ -120,6 +124,12 @@ func main() {
 					}
 				case "resize":
 					_ = session.Resize(m.Cols, m.Rows)
+				case "probe":
+					// Answered asynchronously so keystrokes keep flowing meanwhile
+					go func(m message) {
+						out, _ := session.RunProbe(m.Command, m.MaxBytes, m.TimeoutMs)
+						l.send(message{Op: "probe", Output: out})
+					}(m)
 				case "disconnect":
 					return
 				}

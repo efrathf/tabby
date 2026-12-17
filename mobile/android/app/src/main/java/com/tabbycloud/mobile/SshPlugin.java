@@ -129,6 +129,28 @@ public class SshPlugin extends Plugin {
         call.resolve();
     }
 
+    /** Runs one command on its own channel (not in the shell); resolves {output}. */
+    @PluginMethod
+    public void probe(PluginCall call) {
+        final Entry entry = sessions.get(call.getString("id", ""));
+        final String command = call.getString("command");
+        if (entry == null || command == null) {
+            call.reject("not connected");
+            return;
+        }
+        final int maxBytes = call.getInt("maxBytes", 16384);
+        final int timeoutMs = call.getInt("timeoutMs", 10000);
+        connector.execute(() -> {
+            try {
+                JSObject result = new JSObject();
+                result.put("output", entry.session.runProbe(command, maxBytes, timeoutMs));
+                call.resolve(result);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "probe failed");
+            }
+        });
+    }
+
     @PluginMethod
     public void disconnect(PluginCall call) {
         Entry entry = sessions.get(call.getString("id", ""));

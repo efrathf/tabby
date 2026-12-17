@@ -11,9 +11,11 @@
                             .logo-area
                                 .tabby-logo.mt-3
 
-                                h1.tabby-title Tabby
-                                    sup α
+                                h1.tabby-title {{ BRAND.name }}
                                 .text-muted {{homeBase.appVersion}}
+                                a.brand-credit.small.text-muted((click)='homeBase.openUpstream()')
+                                    span {{ 'Based on {name}'|translate:{ name: BRAND.upstreamName } }}
+                                    i.fas.fa-external-link-alt.ms-1
 
                                 button.btn.btn-secondary.mt-3.mb-2(
                                     *ngIf='!updateAvailable && hostApp.platform !== Platform.Web',
@@ -38,19 +40,19 @@
                                     i.fas.fa-fw.fa-bug
                                     div
                                         div(translate) Report a problem
-                                        small.text-muted(translate) Generate a pre-filled GitHub issue
+                                        small.text-muted(translate) Open a pre-filled issue on GitHub
 
-                                button.list-group-item.list-group-item-action.link-card((click)='homeBase.openDiscord()')
-                                    i.fab.fa-fw.fa-discord
+                                button.list-group-item.list-group-item-action.link-card((click)='homeBase.openCommunity()')
+                                    i.fas.fa-fw.fa-comments
                                     div
                                         div(translate) Community
-                                        small.text-muted(translate) On Discord
+                                        small.text-muted(translate) Questions and ideas on GitHub Discussions
 
                                 button.list-group-item.list-group-item-action.link-card((click)='homeBase.openGitHub()')
                                     i.fab.fa-fw.fa-github
                                     div
                                         div GitHub
-                                        small.text-muted(translate) Source code
+                                        small.text-muted {{ BRAND.repo }}
 
                                 button.list-group-item.list-group-item-action.link-card((click)='showReleaseNotes()')
                                     i.fas.fa-fw.fa-book
@@ -64,7 +66,7 @@
                         .header
                             .title(translate) Language
                             a.description((click)='homeBase.openTranslations()')
-                                span(translate) Help translate Tabby
+                                span(translate) Help translate
                                 i.fas.fa-external-link-square-alt.ms-1
                         select.form-control([(ngModel)]='config.store.language', (ngModelChange)='saveConfiguration(true)')
                             option([ngValue]='null', translate) Automatic
@@ -82,7 +84,7 @@
                     .form-line(*ngIf='hostApp.platform !== Platform.Web')
                         .header
                             .title(translate) Enable analytics
-                            .description(translate) We're only tracking your Tabby and OS versions.
+                            .description(translate) Only the app and OS versions are sent.
                         toggle(
                             [(ngModel)]='config.store.enableAnalytics',
                             (ngModelChange)='saveConfiguration(true)',

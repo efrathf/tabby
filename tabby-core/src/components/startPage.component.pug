@@ -6,39 +6,39 @@
             span Tabby
 
         nav
-            a.nav-item([class.active]='view === "hosts"', (click)='setView("hosts")')
+            button.nav-item(type='button', [class.active]='view === "hosts"', [attr.aria-current]='view === "hosts" ? "page" : null', (click)='setView("hosts")')
                 i.fas.fa-server
                 span(translate) Hosts
                 span.badge-count {{ hosts.length }}
-            a.nav-item([class.active]='view === "sftp"', (click)='setView("sftp")')
+            button.nav-item(type='button', [class.active]='view === "sftp"', [attr.aria-current]='view === "sftp" ? "page" : null', (click)='setView("sftp")')
                 i.fas.fa-folder-open
                 span SFTP
                 span.badge-count {{ sshCount }}
-            a.nav-item([class.active]='view === "passwords"', (click)='setView("passwords")')
+            button.nav-item(type='button', [class.active]='view === "passwords"', [attr.aria-current]='view === "passwords" ? "page" : null', (click)='setView("passwords")')
                 i.fas.fa-key
                 span(translate) Passwords
                 span.badge-count(*ngIf='passwordCount !== null') {{ passwordCount }}
-            a.nav-item((click)='openLocalTerminal()')
+            button.nav-item(type='button', (click)='openLocalTerminal()')
                 i.fas.fa-terminal
                 span(translate) Local terminal
 
         .nav-section(translate) Manage
         nav
-            a.nav-item((click)='newHost()')
+            button.nav-item(type='button', (click)='newHost()')
                 i.fas.fa-plus
                 span(translate) New host
-            a.nav-item((click)='openSettings()')
+            button.nav-item(type='button', (click)='openSettings()')
                 i.fas.fa-gear
                 span(translate) Settings
 
         .flex-grow-1
 
-        .sync-card(*ngIf='sync', (click)='sync.email ? openSettings("account") : signInToSync()')
+        button.sync-card(type='button', *ngIf='sync', (click)='sync.email ? openSettings("account") : signInToSync()')
             ng-container(*ngIf='sync.email')
-                .avatar {{ (sync.email[0] || '?').toUpperCase() }}
-                .sync-info
-                    .sync-email {{ sync.email }}
-                    .sync-state([class.error]='sync.state === "error"')
+                span.avatar {{ (sync.email[0] || '?').toUpperCase() }}
+                span.sync-info
+                    span.sync-email {{ sync.email }}
+                    span.sync-state([class.error]='sync.state === "error"')
                         span.dot([class.ok]='sync.state === "synced"', [class.busy]='sync.state === "syncing"', [class.bad]='sync.state === "error" || sync.state === "locked"')
                         ng-container([ngSwitch]='sync.state')
                             span(*ngSwitchCase='"synced"', translate) Synced
@@ -47,11 +47,11 @@
                             span(*ngSwitchCase='"error"', [title]='sync.message || ""', translate) Sync error
                             span(*ngSwitchDefault, translate) Not syncing
             ng-container(*ngIf='!sync.email')
-                .avatar.muted
+                span.avatar.muted
                     i.fas.fa-cloud
-                .sync-info
-                    .sync-email(translate) Sign in to sync
-                    .sync-state(translate) Hosts, passwords and keys
+                span.sync-info
+                    span.sync-email(translate) Sign in to sync
+                    span.sync-state(translate) Hosts, passwords and keys
 
         .version.selectable {{ 'Version: {version}'|translate:{ version: homeBase.appVersion } }}
 
@@ -59,8 +59,8 @@
 
     main.content-area(*ngIf='view !== "passwords"')
         header.hosts-header
-            .d-flex.align-items-center.mb-3
-                div.me-auto
+            .header-heading
+                div
                     h2.m-0(*ngIf='view === "hosts"', translate) Hosts
                     h2.m-0(*ngIf='view === "sftp"') SFTP
                     .subtitle
@@ -69,12 +69,13 @@
                             ng-container(*ngIf='connectedCount')  ·
                                 span.text-success  {{ connectedCount }} {{ 'connected'|translate }}
                         ng-container(*ngIf='view === "sftp"', translate) Browse and transfer files on your SSH hosts
-                button.btn.btn-secondary.me-2((click)='openLocalTerminal()')
-                    i.fas.fa-terminal.me-2
-                    span(translate) Terminal
-                button.btn.btn-primary((click)='newHost()')
-                    i.fas.fa-plus.me-2
-                    span(translate) New host
+                .header-actions
+                    button.btn.btn-secondary((click)='openLocalTerminal()')
+                        i.fas.fa-terminal.me-2
+                        span(translate) Terminal
+                    button.btn.btn-primary((click)='newHost()')
+                        i.fas.fa-plus.me-2
+                        span(translate) New host
 
             .search-box
                 i.fas.fa-magnifying-glass
@@ -85,12 +86,13 @@
                     (ngModelChange)='applyFilter()',
                     (keydown.enter)='onSearchEnter()',
                     (keydown.escape)='query = ""; applyFilter()',
+                    [attr.aria-label]='(view === "sftp" ? "Search SSH hosts" : "Search hosts or type user@host to connect")|translate',
                     [placeholder]='(view === "sftp" ? "Search SSH hosts" : "Search hosts or type user@host to connect")|translate'
                 )
-                button.btn.btn-link.clear(*ngIf='query', (click)='query = ""; applyFilter()')
+                button.btn.btn-link.clear(*ngIf='query', [attr.aria-label]='"Clear search"|translate', (click)='query = ""; applyFilter()')
                     i.fas.fa-xmark
 
-            .d-flex.align-items-center.mt-3
+            .host-toolbar
                 .chips.me-auto
                     button.chip(
                         [class.active]='activeGroup === ALL',
@@ -124,9 +126,9 @@
                     span(*ngIf='showBuiltin') {{ 'Hide built-in'|translate }}
 
                 .btn-group.btn-group-sm.layout-toggle
-                    button.btn.btn-secondary([class.active]='layout === "grid"', (click)='setLayout("grid")', title='Grid')
+                    button.btn.btn-secondary([class.active]='layout === "grid"', [attr.aria-pressed]='layout === "grid"', (click)='setLayout("grid")', title='Grid', aria-label='Grid')
                         i.fas.fa-grip
-                    button.btn.btn-secondary([class.active]='layout === "list"', (click)='setLayout("list")', title='List')
+                    button.btn.btn-secondary([class.active]='layout === "list"', [attr.aria-pressed]='layout === "list"', (click)='setLayout("list")', title='List', aria-label='List')
                         i.fas.fa-list
 
         .hosts-body
@@ -137,10 +139,12 @@
                     (dblclick)='view === "sftp" ? openSFTP(host) : connect(host)',
                     (contextmenu)='contextMenu(host, $event)',
                     tabindex='0',
-                    (keydown.enter)='view === "sftp" ? openSFTP(host) : connect(host)'
+                    (keydown.enter)='$event.target === $event.currentTarget ? (view === "sftp" ? openSFTP(host) : connect(host)) : null'
                 )
-                    .host-avatar([style.background]='host.avatarColor')
-                        i([class]='host.iconClass')
+                    .host-avatar([style.background]='host.os?.color || host.avatarColor', [title]='host.os?.name || ""')
+                        svg.os-logo(*ngIf='host.os', viewBox='0 0 24 24', aria-hidden='true', [attr.fill]='host.os.foreground')
+                            path([attr.d]='host.os.path')
+                        i(*ngIf='!host.os', [class]='host.iconClass')
                         span.online(*ngIf='isConnected(host)', [title]='"Connected"|translate')
                     .host-info
                         .host-name
@@ -149,6 +153,8 @@
                         .host-address(*ngIf='host.address') {{ host.address }}
                         .host-meta
                             span.badge.type {{ host.typeLabel }}
+                            span.meta-item(*ngIf='host.os')
+                                | {{ host.os.name }}
                             span.meta-item(*ngIf='host.groupId !== ""')
                                 i.far.fa-folder.me-1
                                 | {{ host.groupName }}
@@ -159,12 +165,12 @@
                         button.btn.btn-sm.btn-link.icon-btn(
                             *ngIf='canEdit(host)',
                             (click)='edit(host); $event.stopPropagation()',
-                            [title]='"Edit"|translate'
+                            [title]='"Edit"|translate', [attr.aria-label]='"Edit"|translate'
                         )
                             i.fas.fa-pen
                         button.btn.btn-sm.btn-link.icon-btn(
                             (click)='contextMenu(host, $event); $event.stopPropagation()',
-                            [title]='"More"|translate'
+                            [title]='"More"|translate', [attr.aria-label]='"More"|translate'
                         )
                             i.fas.fa-ellipsis
                     .host-actions

@@ -1,4 +1,5 @@
 import { sha256Hex, stableStringify, toBase64 } from './crypto.ts'
+import { type DetectedOs, OS_ICONS } from './osIcons.ts'
 
 /** Host list from the decrypted vault payload (same format as desktop), and host edits. */
 
@@ -39,6 +40,8 @@ export interface Host {
      * no username. Only ever used after the user confirms.
      */
     suggestions: PasswordSuggestion[]
+    /** Operating system seen at the last connection (desktop or mobile), if known */
+    os: DetectedOs|null
 }
 
 export interface PasswordSuggestion {
@@ -152,9 +155,28 @@ export function hostsFromPayload (payload: Payload): Host[] {
             jumpHost: o.jumpHost || null,
             suggestions: password !== null ? [] : suggestionsFor(o, user, port),
             logins: o.user ? [] : loginsFor(o.host ?? '', port),
+            os: readDetectedOs(p.detectedOs),
         }
     })
     return hosts.sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name))
+}
+
+/** A profile's detectedOs, only when it names a known icon (synced data is not trusted blindly). */
+export function readDetectedOs (value: any): DetectedOs|null {
+    if (typeof value?.id !== 'string' || !Object.prototype.hasOwnProperty.call(OS_ICONS, value.id)) {
+        return null
+    }
+    const name = typeof value.name === 'string' && value.name.trim() ? value.name.trim().slice(0, 100) : OS_ICONS[value.id].title
+    return { id: value.id, name }
+}
+
+/** Records the OS found at connection on the host (same field desktop writes). Unchanged items when nothing changes. */
+export function setDetectedOs (items: Items, id: string, os: DetectedOs): Items {
+    const profile = items[`profile:${id}`]
+    if (!profile || (profile.detectedOs?.id === os.id && profile.detectedOs?.name === os.name)) {
+        return items
+    }
+    return { ...items, [`profile:${id}`]: { ...profile, detectedOs: { id: os.id, name: os.name } } }
 }
 
 export function groupsFromPayload (payload: Payload): { id: string, name: string }[] {

@@ -466,6 +466,63 @@ func (s *Session) Resize(cols, rows int) error {
 	return s.session.WindowChange(rows, cols)
 }
 
+// RunProbe runs one non-interactive command on its own channel of this
+// connection (never in the user's shell) and returns stdout and stderr
+// together, cut at maxBytes. It gives up after timeoutMs and returns what
+// arrived so far. A non-zero exit status is not an error: the output is what
+// the caller wants (used to detect the server's operating system).
+func (s *Session) RunProbe(command string, maxBytes int, timeoutMs int) (string, error) {
+	select {
+	case <-s.done:
+		return "", errors.New("session closed")
+	default:
+	}
+	probe, err := s.client.NewSession()
+	if err != nil {
+		return "", err
+	}
+	defer probe.Close()
+	out := &cappedBuffer{max: max(maxBytes, 0)}
+	probe.Stdout = out
+	probe.Stderr = out
+	finished := make(chan struct{})
+	go func() {
+		_ = probe.Run(command)
+		close(finished)
+	}()
+	timeout := time.Duration(max(timeoutMs, 1)) * time.Millisecond
+	select {
+	case <-finished:
+	case <-time.After(timeout):
+	case <-s.done:
+	}
+	return out.String(), nil
+}
+
+// cappedBuffer keeps the first max bytes written to it; safe for the two
+// writers (stdout and stderr) of a probe.
+type cappedBuffer struct {
+	mu  sync.Mutex
+	buf []byte
+	max int
+}
+
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if room := b.max - len(b.buf); room > 0 {
+		b.buf = append(b.buf, p[:min(room, len(p))]...)
+	}
+	// Report everything as written so the remote side is never blocked
+	return len(p), nil
+}
+
+func (b *cappedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return string(b.buf)
+}
+
 // Close ends the session; the listener then gets OnClose. Safe to call twice.
 func (s *Session) Close() {
 	s.closeOnce.Do(func() {

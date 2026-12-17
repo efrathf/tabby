@@ -6,7 +6,7 @@ import * as shellQuote from 'shell-quote'
 import { marker as _ } from '@biesbjerg/ngx-translate-extract-marker'
 import { Injector } from '@angular/core'
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
-import { ConfigService, FileProvidersService, NotificationsService, PromptModalComponent, LogService, Logger, TranslateService, Platform, HostAppService } from 'tabby-core'
+import { ConfigService, FileProvidersService, NotificationsService, PromptModalComponent, LogService, Logger, TranslateService, Platform, HostAppService, OS_DETECT_COMMAND, OS_DETECT_MAX_BYTES, detectOs } from 'tabby-core'
 import { Socket } from 'net'
 import { Subject, Observable } from 'rxjs'
 import { HostKeyPromptModalComponent } from '../components/hostKeyPromptModal.component'
@@ -517,6 +517,8 @@ export class SSHSession {
 
         this.open = true
 
+        this.detectRemoteOs().catch(e => this.logger.debug('OS detection failed', e))
+
         this.ssh.tcpChannelOpen$.subscribe(async event => {
             this.logger.info(`Incoming forwarded connection: ${event.clientAddress}:${event.clientPort} -> ${event.targetAddress}:${event.targetPort}`)
 
@@ -601,6 +603,50 @@ export class SSHSession {
             agent.data$.subscribe(data => channel.write(data), undefined, () => channel.close())
             channel.closed$.subscribe(() => agent.close())
         })
+    }
+
+    /**
+     * Like Termius: find the server's OS on a separate exec channel (nothing is
+     * typed into the terminal) and keep it on the saved profile, where the
+     * Hosts page shows it as the icon and cloud sync carries it to the phone.
+     */
+    private async detectRemoteOs (): Promise<void> {
+        if (!(this.ssh instanceof russh.AuthenticatedSSHClient)) {
+            return
+        }
+        const channel = await this.ssh.activateChannel(await this.ssh.openSessionChannel())
+        const chunks: Buffer[] = []
+        let size = 0
+        const collect = (data: Uint8Array) => {
+            if (size < OS_DETECT_MAX_BYTES) {
+                chunks.push(Buffer.from(data.subarray(0, OS_DETECT_MAX_BYTES - size)))
+                size += data.length
+            }
+        }
+        const subscriptions = [
+            channel.data$.subscribe(collect),
+            channel.extendedData$.subscribe(([, data]) => collect(data)),
+        ]
+        try {
+            const finished = new Promise<void>(resolve => {
+                subscriptions.push(channel.closed$.subscribe(() => resolve()))
+            })
+            await channel.requestExec(OS_DETECT_COMMAND)
+            await Promise.race([finished, new Promise(resolve => setTimeout(resolve, 10000))])
+        } finally {
+            subscriptions.forEach(s => s.unsubscribe())
+            channel.close().catch(() => null)
+        }
+
+        const os = detectOs(Buffer.concat(chunks).toString('utf-8'))
+        // Only saved hosts are updated (not quick-connect or built-in ones)
+        const stored = os && this.profile.id ? this.config.store.profiles.find(p => p.id === this.profile.id) : null
+        if (!os || !stored || (stored.detectedOs?.id === os.id && stored.detectedOs?.name === os.name)) {
+            return
+        }
+        this.logger.info(`Remote OS: ${os.name}`)
+        stored.detectedOs = { id: os.id, name: os.name }
+        await this.config.save()
     }
 
     private async verifyHostKey (key: russh.SshPublicKey): Promise<boolean> {

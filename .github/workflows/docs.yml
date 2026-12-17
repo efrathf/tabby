@@ -4,19 +4,24 @@ jobs:
   build:
     runs-on: ubuntu-latest
     if: ${{ github.actor != 'dependabot[bot]' }}
+    env:
+      FIREBASE_CONFIGURED: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_TABBY_DOCS != '' }}
 
     steps:
     - name: Checkout
+      if: env.FIREBASE_CONFIGURED == 'true'
       uses: actions/checkout@v4
       with:
         fetch-depth: 0
 
     - name: Installing Node
+      if: env.FIREBASE_CONFIGURED == 'true'
       uses: actions/setup-node@v4.4.0
       with:
         node-version: 22
 
     - name: Build
+      if: env.FIREBASE_CONFIGURED == 'true'
       run: |
         sudo apt update && sudo apt install libfontconfig1-dev
         yarn cache clean
@@ -31,7 +36,9 @@ jobs:
       env:
         DOCS_PRIVATE_KEY: ${{ secrets.DOCS_PRIVATE_KEY }}
 
-    - uses: FirebaseExtended/action-hosting-deploy@e2eda2e106cfa35cdbcf4ac9ddaf6c4756df2c8c # v0
+    - name: Deploy to Firebase Hosting
+      if: env.FIREBASE_CONFIGURED == 'true'
+      uses: FirebaseExtended/action-hosting-deploy@e2eda2e106cfa35cdbcf4ac9ddaf6c4756df2c8c # v0
       with:
         repoToken: '${{ secrets.GITHUB_TOKEN }}'
         firebaseServiceAccount: '${{ secrets.FIREBASE_SERVICE_ACCOUNT_TABBY_DOCS }}'

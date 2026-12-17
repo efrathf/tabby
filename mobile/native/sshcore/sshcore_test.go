@@ -26,6 +26,7 @@ type testServer struct {
 	cols    uint32
 	rows    uint32
 	resized [2]uint32
+	exec    string
 }
 
 type serverOpts struct {
@@ -33,6 +34,9 @@ type serverOpts struct {
 	clientKey       ssh.PublicKey
 	keyboardOnly    bool
 	exitStatusOnBye uint32
+	execOutput      string
+	execStderr      string
+	execHang        bool
 }
 
 func newServer(t *testing.T, o serverOpts) *testServer {
@@ -122,6 +126,19 @@ func (s *testServer) serve(c net.Conn, cfg *ssh.ServerConfig, o serverOpts) {
 				case "shell":
 					r.Reply(true, nil)
 					ch.Write([]byte("welcome\r\n"))
+				case "exec":
+					cmdLen := binary.BigEndian.Uint32(r.Payload)
+					s.mu.Lock()
+					s.exec = string(r.Payload[4 : 4+cmdLen])
+					s.mu.Unlock()
+					r.Reply(true, nil)
+					if o.execHang {
+						continue
+					}
+					ch.Write([]byte(o.execOutput))
+					ch.Stderr().Write([]byte(o.execStderr))
+					ch.SendRequest("exit-status", false, []byte{0, 0, 0, 1})
+					ch.Close()
 				default:
 					r.Reply(false, nil)
 				}
@@ -488,5 +505,83 @@ func TestPassphraseGivenForPlainKeyStillWorks(t *testing.T) {
 	plain, _ := ssh.MarshalPrivateKey(priv, "")
 	if msg := KeyCheck(string(pem.EncodeToMemory(plain)), "unneeded"); msg != "" {
 		t.Fatal(msg)
+	}
+}
+
+func TestRunProbeUsesItsOwnChannel(t *testing.T) {
+	s := newServer(t, serverOpts{
+		password:   "pw",
+		execOutput: "NAME=\"Ubuntu\"\nID=ubuntu\n",
+		execStderr: "cat: /x: No such file\n",
+	})
+	c := cfgFor(s)
+	c.Password = "pw"
+	r := newRecorder()
+	sess, err := Connect(c, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+	r.waitFor(t, "welcome")
+	out, err := sess.RunProbe("cat /etc/os-release", 4096, 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "ID=ubuntu") || !strings.Contains(out, "No such file") {
+		t.Errorf("output %q", out)
+	}
+	s.mu.Lock()
+	if s.exec != "cat /etc/os-release" {
+		t.Errorf("exec %q", s.exec)
+	}
+	s.mu.Unlock()
+	// The interactive shell is untouched and still works
+	r.mu.Lock()
+	shellOut := r.data.String()
+	r.mu.Unlock()
+	if strings.Contains(shellOut, "ubuntu") {
+		t.Errorf("probe output leaked into the terminal: %q", shellOut)
+	}
+	if err := sess.Write([]byte("still here\r")); err != nil {
+		t.Fatal(err)
+	}
+	r.waitFor(t, "echo:still here")
+}
+
+func TestRunProbeCapsOutputAndTimesOut(t *testing.T) {
+	s := newServer(t, serverOpts{password: "pw", execOutput: strings.Repeat("x", 10000)})
+	c := cfgFor(s)
+	c.Password = "pw"
+	r := newRecorder()
+	sess, err := Connect(c, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+	out, _ := sess.RunProbe("big", 100, 5000)
+	if len(out) != 100 {
+		t.Errorf("len %d", len(out))
+	}
+
+	hang := newServer(t, serverOpts{password: "pw", execHang: true})
+	c2 := cfgFor(hang)
+	c2.Password = "pw"
+	sess2, err := Connect(c2, newRecorder())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess2.Close()
+	start := time.Now()
+	out, err = sess2.RunProbe("never", 100, 300)
+	if err != nil || out != "" {
+		t.Errorf("out %q err %v", out, err)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("timeout took %v", d)
+	}
+
+	sess2.Close()
+	if _, err := sess2.RunProbe("after close", 100, 300); err == nil {
+		t.Error("expected an error after close")
 	}
 }

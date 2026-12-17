@@ -19,8 +19,13 @@ vars.builtinPlugins.forEach(plugin => {
         return
     }
     log.info('install', plugin)
-    sh.cp('-r', path.join('..', plugin), '.')
-    sh.rm('-rf', path.join(plugin, 'node_modules'))
+    const source = path.resolve('..', plugin)
+    const sourceModules = path.join(source, 'node_modules')
+    fs.rmSync(path.join(plugin, 'node_modules'), { recursive: true, force: true })
+    fs.cpSync(source, plugin, {
+        recursive: true,
+        filter: entry => entry !== sourceModules,
+    })
     sh.cd(plugin)
     sh.exec(`yarn install --force --production`, { fatal: true })
 

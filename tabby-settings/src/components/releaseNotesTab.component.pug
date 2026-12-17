@@ -10,3 +10,9 @@
         h1 {{release.name}}
         .text-muted {{release.version}} / {{release.date|tabbyDate}}
         section([fastHtmlBind]='release.content')
+    .text-center.text-muted.py-5(*ngIf='loaded && !releases.length')
+        h4(translate) No releases published yet
+        p(translate) Release notes appear here once a release is published on GitHub.
+        button.btn.btn-secondary((click)='openRepo()')
+            i.fab.fa-github.me-2
+            span(translate) Open the repository

@@ -3,9 +3,9 @@
 # Needs: Go, a full JDK 17 (JAVA_HOME), the Android SDK (ANDROID_HOME) and NDK.
 set -euo pipefail
 cd "$(dirname "$0")/sshcore"
-export PATH="$PATH:$(go env GOPATH)/bin"
-command -v gomobile >/dev/null || go install golang.org/x/mobile/cmd/gomobile@latest
-command -v gobind >/dev/null || go install golang.org/x/mobile/cmd/gobind@latest
+tool_bin="$(go env GOBIN)"
+export PATH="${tool_bin:-$(go env GOPATH)/bin}:$PATH"
+go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
 if [ -z "${ANDROID_NDK_HOME:-}" ]; then
     ANDROID_NDK_HOME="$(ls -d "${ANDROID_HOME:?set ANDROID_HOME}"/ndk/* | sort -V | tail -1)"
     export ANDROID_NDK_HOME
