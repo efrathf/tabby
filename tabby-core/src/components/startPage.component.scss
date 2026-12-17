@@ -237,6 +237,8 @@ nav {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+
+    .btn { border-radius: 10px; }
 }
 
 .host-toolbar {
@@ -258,7 +260,15 @@ nav {
     input {
         padding: 10px 40px;
         font-size: 15px;
-        border-radius: 10px;
+        border-radius: 12px;
+        border-color: var(--home-border);
+        background: var(--theme-bg-less, #181b24);
+        color: inherit;
+
+        &:focus {
+            border-color: var(--home-accent);
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--home-accent) 17%, transparent);
+        }
     }
 
     .clear {
@@ -291,9 +301,8 @@ nav {
     }
 
     &.active {
-        background: var(--bs-primary, #3b82f6);
-        border-color: var(--bs-primary, #3b82f6);
-        color: #fff;
+        background: color-mix(in srgb, var(--home-accent) 17%, transparent);
+        border-color: color-mix(in srgb, var(--home-accent) 42%, transparent);
     }
 
     .count {
@@ -317,7 +326,7 @@ nav {
 
 .hosts {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 328px), 1fr));
     gap: 14px;
 
     &.list {
@@ -435,7 +444,8 @@ nav {
 .host-meta {
     display: flex;
     align-items: center;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 4px 10px;
     margin-top: 5px;
     font-size: 11px;
     opacity: .65;

@@ -22,10 +22,11 @@ jobs:
         cache: yarn
         cache-dependency-path: '**/yarn.lock'
 
-    - name: Install deps
+    - name: Install dependencies for checks
       run: |
-        sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libsecret-1-dev
-        yarn install --frozen-lockfile
+        yarn install --frozen-lockfile --ignore-scripts
+        node scripts/install-deps.mjs --checks-only
+        npm ci --prefix mobile --ignore-scripts --no-audit --no-fund
 
     - name: Test SSH TERM
       run: yarn run test:ssh-term
@@ -466,6 +467,8 @@ jobs:
 
   Android-Build:
     runs-on: ubuntu-24.04
+    env:
+      ANDROID_NDK_VERSION: '27.3.13750724'
     defaults:
       run:
         working-directory: mobile
@@ -485,14 +488,18 @@ jobs:
         go-version-file: mobile/native/sshcore/go.mod
         cache-dependency-path: mobile/native/sshcore/go.sum
     - uses: gradle/actions/setup-gradle@v4
-    - name: Install Android SDK packages
-      run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+    - name: Set up Android SDK
+      uses: android-actions/setup-android@v4
+      with:
+        cmdline-tools-version: '11076708' # Command-line tools 12.0, preinstalled on Ubuntu 24.04 runners
+        log-accepted-android-sdk-licenses: 'false'
+        packages: platform-tools platforms;android-34 build-tools;34.0.0 ndk;${{ env.ANDROID_NDK_VERSION }}
     - name: Install mobile dependencies
       run: npm ci --no-audit --no-fund
     - name: Build Android APK
       run: |
         npm test
-        npm run native:android
+        ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" npm run native:android
         npm run apk
     - uses: actions/upload-artifact@v4
       with:

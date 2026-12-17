@@ -728,7 +728,7 @@ export function hideTerminal (): void {
         screen.hidden = true
         screen.querySelector('.select-panel')?.remove()
     }
-    ;(document.activeElement as HTMLElement|null)?.blur()
+    (document.activeElement as HTMLElement|null)?.blur()
     callbacks.onHide()
 }
 
@@ -807,7 +807,7 @@ export async function openSession (host: Host): Promise<void> {
 
     sessions.push(s)
     if (import.meta.env.DEV) {
-        ;(window as any).__tmSessions = sessions
+        (window as any).__tmSessions = sessions
     }
     screen!.hidden = false
     activate(s)

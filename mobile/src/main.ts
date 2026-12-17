@@ -450,7 +450,7 @@ function colorFor (s: string): string {
 function hostAvatar (h: Host, big = false): HTMLElement {
     const os = h.os ? OS_ICONS[h.os.id] : undefined
     if (!os) {
-        return el('div', { class: big ? 'avatar big' : 'avatar', style: `background:${colorFor(h.name)}` }, (h.name[0] ?? '?').toUpperCase())
+        return el('span', { class: big ? 'avatar big' : 'avatar', style: `background:${colorFor(h.name)}` }, (h.name[0] ?? '?').toUpperCase())
     }
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
     svg.setAttribute('viewBox', '0 0 24 24')
@@ -461,7 +461,7 @@ function hostAvatar (h: Host, big = false): HTMLElement {
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
     path.setAttribute('d', os.path)
     svg.append(path)
-    return el('div', { class: big ? 'avatar big os' : 'avatar os', style: `background:${os.color}`, title: h.os!.name }, svg)
+    return el('span', { class: big ? 'avatar big os' : 'avatar os', style: `background:${os.color}`, title: h.os!.name }, svg)
 }
 
 function address (h: Host): string {
@@ -469,8 +469,8 @@ function address (h: Host): string {
 }
 
 function hostsScreen (): void {
-    const search = el('input', { type: 'search', placeholder: 'Search hosts', autocapitalize: 'off', spellcheck: 'false' })
-    const list = el('div', { class: 'list' })
+    const search = el('input', { type: 'search', placeholder: 'Search hosts', 'aria-label': 'Search hosts', autocapitalize: 'off', spellcheck: 'false' })
+    const list = el('main', { class: 'list hosts-list', 'aria-label': 'Hosts' })
 
     const render = (): void => {
         const q = search.value.trim().toLowerCase()
@@ -480,28 +480,29 @@ function hostsScreen (): void {
         for (const h of shown) {
             if (h.group !== lastGroup) {
                 lastGroup = h.group
-                nodes.push(el('div', { class: 'group' }, h.group || 'Ungrouped'))
+                nodes.push(el('h3', { class: 'group' }, h.group || 'Ungrouped'))
             }
-            const more = el('button', { class: 'more', 'aria-label': 'Details' }, icon('more', 18))
-            more.addEventListener('click', e => {
-                e.stopPropagation()
-                hostSheet(h)
-            })
-            nodes.push(el('div', { class: 'host', role: 'button', tabindex: 0, onclick: () => connectOrDetails(h) },
-                hostAvatar(h),
-                el('div', { class: 'info' },
-                    el('div', { class: 'name' }, h.name),
-                    el('div', { class: 'addr' }, address(h)),
+            nodes.push(el('div', { class: 'host' },
+                el('button', { class: 'host-open', onclick: () => connectOrDetails(h) },
+                    hostAvatar(h),
+                    el('span', { class: 'info' },
+                        el('span', { class: 'name' }, h.name),
+                        el('span', { class: 'addr' }, address(h)),
+                    ),
+                    el('span', { class: 'badges' },
+                        h.password && el('span', { class: 'badge', title: 'Password saved', 'aria-label': 'Password saved', role: 'img' }, icon('lock', 16)),
+                        h.keys.length > 0 && el('span', { class: 'badge', title: 'Key saved', 'aria-label': 'Key saved', role: 'img' }, icon('key', 16)),
+                    ),
                 ),
-                el('div', { class: 'badges' },
-                    h.password && el('span', { class: 'badge', title: 'Password saved' }, icon('lock', 16)),
-                    h.keys.length > 0 && el('span', { class: 'badge', title: 'Key saved' }, icon('key', 16)),
-                ),
-                more,
+                el('button', { class: 'more', 'aria-label': `Details for ${h.name}`, onclick: () => hostSheet(h) }, icon('more', 18)),
             ))
         }
         if (!shown.length) {
-            nodes.push(el('div', { class: 'empty' }, q ? 'No hosts match your search' : 'No hosts yet. Add them in the Tabby desktop app.'))
+            nodes.push(el('div', { class: 'empty' },
+                el('p', {}, q ? 'No hosts match your search' : 'No hosts yet'),
+                q ? el('button', { class: 'link', onclick: () => { search.value = ''; render(); search.focus() } }, 'Clear search')
+                    : el('button', { class: 'primary', onclick: () => editScreen(null) }, 'Add a host'),
+            ))
         }
         list.replaceChildren(...nodes)
     }
@@ -509,19 +510,21 @@ function hostsScreen (): void {
     render()
 
     show(
-        el('header', { class: 'top' },
-            el('div', {},
-                el('h2', {}, 'Hosts'),
-                el('button', { class: 'account-link muted small', onclick: accountSheet }, el('span', {}, `${hosts.length} ${hosts.length === 1 ? 'host' : 'hosts'} · ${api.settings.email ?? ''}`), icon('chevronDown', 14)),
+        el('header', { class: 'top hosts-top' },
+            el('div', { class: 'hosts-heading' },
+                el('div', { class: 'hosts-title' },
+                    el('h2', {}, 'Hosts'),
+                    el('button', { class: 'account-link muted small', onclick: accountSheet }, el('span', {}, api.settings.email || 'Account'), icon('chevronDown', 14)),
+                ),
+                el('div', { class: 'top-actions' },
+                    hasSessions() > 0 && el('button', { class: 'sessions', onclick: showTerminal, 'aria-label': `${hasSessions()} active sessions` }, icon('terminal', 18), `${hasSessions()}`),
+                    refreshButton(),
+                    el('button', { class: 'icon add-host', title: 'New host', 'aria-label': 'New host', onclick: () => editScreen(null) }, icon('plus', 20)),
+                    el('button', { class: 'icon', title: 'Lock', 'aria-label': 'Lock', onclick: () => unlockScreen(false) }, icon('lock', 20)),
+                ),
             ),
-            el('div', { class: 'top-actions' },
-                hasSessions() > 0 && el('button', { class: 'sessions', onclick: showTerminal }, icon('terminal', 18), `${hasSessions()}`),
-                refreshButton(),
-                el('button', { class: 'icon', title: 'New host', 'aria-label': 'New host', onclick: () => editScreen(null) }, icon('plus', 20)),
-                el('button', { class: 'icon', title: 'Lock', 'aria-label': 'Lock', onclick: () => unlockScreen(false) }, icon('lock', 20)),
-            ),
+            el('div', { class: 'hosts-search' }, icon('search', 18), search),
         ),
-        el('div', { class: 'search' }, search),
         list,
         tabBar(),
     )
@@ -907,7 +910,7 @@ function setView (v: HomeView): void {
 
 function tabBar (): HTMLElement {
     const tab = (v: HomeView, label: string, name: IconName): HTMLElement =>
-        el('button', { class: `tab${view === v ? ' active' : ''}`, onclick: () => { if (view !== v) { setView(v) } } }, icon(name, 20), el('span', {}, label))
+        el('button', { class: `tab${view === v ? ' active' : ''}`, 'aria-current': view === v ? 'page' : null, onclick: () => { if (view !== v) { setView(v) } } }, icon(name, 20), el('span', {}, label))
     return el('nav', { class: 'tabbar' },
         tab('hosts', 'Hosts', 'terminal'),
         tab('passwords', 'Passwords', 'key'),
@@ -970,8 +973,8 @@ function passwordsScreen (): void {
             return terms.every(t => text.includes(t))
         })
         const nodes: Node[] = shown.map(c => {
-            const copyPw = c.password && el('button', { class: 'more', 'aria-label': 'Copy password' }, icon('copy', 18))
-            copyPw && copyPw.addEventListener('click', e => {
+            const copyPw = c.password ? el('button', { class: 'more', 'aria-label': 'Copy password' }, icon('copy', 18)) : null
+            copyPw?.addEventListener('click', e => {
                 e.stopPropagation()
                 void copyValue(c.password, 'Password', true)
             })

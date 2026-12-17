@@ -45,7 +45,7 @@
                             span(*ngSwitchCase='"syncing"', translate) Syncing…
                             span(*ngSwitchCase='"locked"', translate) Locked
                             span(*ngSwitchCase='"error"', [title]='sync.message || ""', translate) Sync error
-                            span(*ngSwitchDefault, translate) Not syncing
+                            span(*ngSwitchDefault='', translate) Not syncing
             ng-container(*ngIf='!sync.email')
                 span.avatar.muted
                     i.fas.fa-cloud
